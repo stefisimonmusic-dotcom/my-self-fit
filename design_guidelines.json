@@ -1,0 +1,179 @@
+{
+  "app_name": "Project SELF",
+  "personality": "7 Dark-First Utility structure with 6 Glass / Luxe surfaces",
+  "personality_one_liner": "A premium, inclusive fitness companion blending the tactical utility of a dark-mode workout tracker with the calm, cinematic warmth of a high-end wellness space.",
+  "color": {
+    "surface": "#101713",
+    "onSurface": "#EDF3E9",
+    "surfaceSecondary": "#1A261F",
+    "onSurfaceSecondary": "#EDF3E9",
+    "surfaceTertiary": "#25362C",
+    "onSurfaceTertiary": "#EDF3E9",
+    "surfaceInverse": "#EDF3E9",
+    "onSurfaceInverse": "#101713",
+    "brand": "#A8D36B",
+    "brandPrimary": "#A8D36B",
+    "onBrandPrimary": "#101713",
+    "brandSecondary": "#C4E88F",
+    "onBrandSecondary": "#101713",
+    "brandTertiary": "#F0A77F",
+    "onBrandTertiary": "#101713",
+    "success": "#A8D36B",
+    "onSuccess": "#101713",
+    "warning": "#F0A77F",
+    "onWarning": "#101713",
+    "error": "#E57373",
+    "onError": "#101713",
+    "info": "#C4E88F",
+    "onInfo": "#101713",
+    "border": "#2A3B31",
+    "borderStrong": "#A8D36B",
+    "divider": "#2A3B31",
+    "muted": "#889F90",
+    "onBrand": "#101713"
+  },
+  "typography": {
+    "displayFontFamily": "Satoshi",
+    "textFontFamily": "Geist",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Generous spacing to avoid the cluttered 'bodybuilding app' feel. Use md (12pt) and lg (16pt) for internal card paddings, and xl (24pt) between distinct sections to provide breathing room.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 6,
+    "md": 12,
+    "lg": 20,
+    "pill": 999
+  },
+  "shadow_tier": "1",
+  "navigation": "bottom_tabs",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": true,
+    "do's": [
+      "Apply to the bottom tab bar and sticky headers.",
+      "Use as an overlay for floating action buttons or quick-log actions during a workout.",
+      "Apply to featured/hero cards showing today's workout over abstract background imagery."
+    ],
+    "dont's": [
+      "Do not use on high-frequency utility components like plate-weight steppers or the active rest timer.",
+      "Do not use on standard list rows or form inputs."
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Onboarding Wizard",
+      "purpose": "Collect user context (goals, experience, equipment) in a friendly, low-pressure flow.",
+      "states": {
+        "loading": "Centered brand spinner.",
+        "empty": "N/A",
+        "error": "Toast indicating network failure with a 'Try Again' button."
+      },
+      "layout": "One question per screen. Large, highly legible touch targets (cards for choices). A persistent 'Continue' button sticky at the bottom. A subtle progress bar anchored at the top. Utilize the warm peach (brandTertiary) and sage (brandPrimary) to distinguish selected states."
+    },
+    {
+      "name": "Home ('My Week')",
+      "purpose": "Display the user's weekly plan and today's core focus, including the 'WHY' behind it.",
+      "states": {
+        "loading": "Skeleton loaders for the hero card and weekly day-pills.",
+        "empty": "A calm, illustration-led state (rolled yoga mats) explaining that the plan is being generated.",
+        "error": "Readable error message 'Unable to load your plan' with a clear retry action."
+      },
+      "layout": "Horizontal scrolling pill-style day selector at the top. Below, a large hero card with a moody dark forest background, a gradient scrim (top to bottom fade), and crisp text overlaid explaining the 'WHY' of today's workout. Primary CTA 'Start Workout' pinned to the bottom of the card."
+    },
+    {
+      "name": "Active Workout Tracker",
+      "purpose": "Log sets, reps, weight, RPE, and manage rest times with zero friction.",
+      "states": {
+        "loading": "N/A (Loads instantly from local state).",
+        "empty": "N/A",
+        "error": "N/A"
+      },
+      "layout": "Highly tactical. Oversized numerals for sets and timer. Clean list of exercises. Use stepper controls for quick weight/rep adjustments. The active set is highlighted using the surfaceTertiary background and a subtle brandPrimary left-border indicator. A sticky, glassmorphic bottom bar houses the persistent rest timer."
+    },
+    {
+      "name": "Exercise Detail Library",
+      "purpose": "Provide clear, non-intimidating instructions for specific movements.",
+      "states": {
+        "loading": "Skeleton video/image block.",
+        "empty": "N/A",
+        "error": "Placeholder graphic 'Video unavailable' with a retry button."
+      },
+      "layout": "Edge-to-edge video or image at the top. A bottom sheet or rounded container pulling up over the media containing structured metadata: Target Muscle, Equipment (using small chips), and step-by-step instructions. Generous line height (1.5x) for instructions."
+    },
+    {
+      "name": "Progress Dashboard",
+      "purpose": "Visualize growth without overwhelming the user with dense bodybuilding metrics.",
+      "states": {
+        "loading": "Skeleton charts.",
+        "empty": "Illustration of a barbell with text 'Complete your first week to see progress.'",
+        "error": "Standard retry state."
+      },
+      "layout": "Clean data viz using area charts with subtle gradients underneath the brandPrimary line. Focus on consistency streaks (heatmaps) and volume over time. Pad charts generously so they don't feel like a sterile spreadsheet."
+    },
+    {
+      "name": "SELF Academy",
+      "purpose": "Deliver educational lessons from Stefi Simon in an editorial format.",
+      "states": {
+        "loading": "Skeleton image covers and text lines.",
+        "empty": "N/A",
+        "error": "Standard retry state."
+      },
+      "layout": "Editorial rhythm. Large, beautiful imagery (e.g., calm wellness aesthetics) with titles overlapping the images via gradient scrims. Article content uses Geist with 1.5x line-height and generous margins."
+    }
+  ],
+  "images": {
+    "hero_background": {
+      "url": "https://images.unsplash.com/photo-1656828561601-3981f28438c1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MDV8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGRhcmslMjBmb3Jlc3QlMjBncmVlbiUyMG1pbmltYWwlMjBhZXN0aGV0aWMlMjB3YWxscGFwZXJ8ZW58MHx8fHwxNzkzNTIzODIzfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Abstract dark forest mist representing a premium, calming foundation."
+    },
+    "workout_tracker_header": {
+      "url": "https://images.pexels.com/photos/4753890/pexels-photo-4753890.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "alt": "Moody dark gym interior with dramatic lighting."
+    },
+    "academy_lesson_cover": {
+      "url": "https://images.unsplash.com/photo-1787089573640-dc0c444c49e0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1NzZ8MHwxfHNlYXJjaHwyfHxjYWxtJTIwd2VsbG5lc3MlMjB5b2dhJTIwbWF0JTIwYWVzdGhldGljJTIwZGFyayUyMGdyZWVuJTIwcGhvdG9ncmFwaHl8ZW58MHx8fHwxNzkzNTIzODIzfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "A calm wellness scene of a woman on a yoga mat."
+    },
+    "empty_state_mats": {
+      "url": "https://images.unsplash.com/photo-1763004871583-4183d64096b1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1NzZ8MHwxfHNlYXJjaHwxfHxjYWxtJTIwd2VsbG5lc3MlMjB5b2dhJTIwbWF0JTIwYWVzdGhldGljJTIwZGFyayUyMGdyZWVuJTIwcGhvdG9ncmFwaHl8ZW58MHx8fHwxNzkzNTIzODIzfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Rolled yoga mats standing against a wall."
+    }
+  },
+  "instructions_to_main_agent": [
+    "Ensure every image used as a background surface utilizes the mandatory gradient-to-dark scrim pattern (top-to-bottom vertical linear gradient ending in >= 70% opacity surfaceInverse or surface) so text remains readable.",
+    "Limit font weights to 400 or 500 max. Use the typography scale strictly to create hierarchy, not weight.",
+    "For the Active Workout Tracker, prioritize large tap targets (>= 44x44pt) and highly legible numerals, as users will be interacting with sweaty hands. The interface must feel highly tactical, using borders and distinct surface tiers to separate sets and active states.",
+    "Do not use the generic 'blue' or 'indigo' colors. Stick strictly to the refined botanical dark palette (forest green, sage, off-white, warm peach).",
+    "Include subtle haptic feedback on stepper increments, rest timer start/stop, and exercise completion. Haptics should feel tactile and responsive, not jarring.",
+    "Apply Glassmorphism to the bottom tab bar and sticky headers to provide a cinematic, premium feel that layers over the dark green paneling.",
+    "In the Progress Dashboard, ensure charts are padded and minimal. Avoid dense 'spreadsheet' looks. Emphasize consistency (heatmaps) alongside volume.",
+    "Incorporate a persistent sticky primary CTA at the bottom of the Onboarding Wizard and Home dashboard (when starting a workout) so users do not have to hunt for the next action."
+  ]
+}

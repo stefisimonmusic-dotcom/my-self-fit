@@ -1,0 +1,49 @@
+{
+  "summary": "First full test of Project SELF. Backend: 24/24 pytest pass (auth register/login/me/verify/resend/forgot/reset, onboarding 2-5 days, home/gym, equipment and knee/back/shoulder filtering, PAR-Q ack 400, plan/current 404, exercises, workouts 400/volume/avg_rpe math, progress, reviews upsert + insight, lessons, feedback, prefs, profile, reminder, admin 403). Frontend (390x844): welcome, login (with error), Home My Week pills + rest-day card (server date is Sunday), 4 tabs, register, verify (wrong code error, skip), full 8-step onboarding wizard (home and equipment step, knee limit, PAR-Q yes needs ack), plan preview with WHY, Start my week, Plan tab, workout tracker (steppers, RPE, complete set, rest timer +15s/skip, finish, summary, done), exit confirm sheet, Progress charts/heatmap/best lifts, weekly review insight, Academy lesson complete, feedback submit, settings toggle/name save, admin dashboard (stats/users/feedback), founder, exercise detail all work. Main problems: protected routes have no auth guard, and finishing a workout leaves a duplicate tabs screen in the stack. Emails send (202), but the Emergent email proxy rate-limited (429) after a burst. No deprecated Expo packages (expo-av, expo-barcode-scanner, expo-background-fetch) found. No SafeAreaView issues.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/reviews", "issue": "sessions_done counts every workout doc this week (count_documents), but /plan/current counts unique plan_day_index. If the same day is logged twice, the insight can say 'You hit all N planned sessions' while Home shows fewer. server.py:506"},
+      {"endpoint": "POST /api/me/send-reminder", "issue": "Returns 503 'Email is temporarily unavailable' when the upstream Emergent email proxy returns 429 rate_limited. The handling is correct, but the message could tell the user to try again in a minute."},
+      {"endpoint": "POST /api/auth/verify-email, /api/auth/reset-password", "issue": "No attempt limit or rate limit on 6-digit codes, so they can be brute-forced. Add an attempt counter and invalidate the code after about 5 failures."},
+      {"endpoint": "GET /api/plan/current, /api/progress", "issue": "week_start, today_weekday and heatmap dates are computed in UTC. Users in other timezones see the wrong 'today' or week near midnight. Consider sending the client tz offset."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Auth guard", "issue": "Protected routes have no redirect when signed out. Opening /plan unauthenticated shows the tab bar with 'Unable to load your plan'. /review renders the full form, and /settings, /admin and /workout/* are also reachable. Only app/index.tsx redirects. Add a guard (Redirect to /welcome when !user) in app/(tabs)/_layout.tsx and for the other protected stack screens, e.g. a protected group or a check in the root _layout.", "testID": "tab-plan", "priority": "HIGH"},
+      {"component": "Workout summary Done navigation", "issue": "workout/[day].tsx:238 and plan-preview.tsx:60 use router.replace('/(tabs)') from a screen pushed on top of tabs. This puts a second (tabs) instance on the stack: two tab bars in the DOM (one hidden), and hardware/browser back returns to a stale tabs screen. Use router.back() or router.dismissTo('/(tabs)') for the workout. For plan-preview use replace only if it is the root.", "testID": "workout-summary-done-button", "priority": "MEDIUM"},
+      {"component": "Active workout back gesture", "issue": "Only the header back button shows the exit confirm sheet. The iOS swipe-back gesture and Android hardware back skip it and silently discard logged sets. Set gestureEnabled:false for the workout screen and handle BackHandler or the beforeRemove event.", "testID": "workout-exit-sheet", "priority": "MEDIUM"},
+      {"component": "Weekly review toast", "issue": "The toast says 'Review saved — recap sent to your inbox' even though the email is fire-and-forget and may fail (429 seen) or the email is unverified. Soften the wording, e.g. 'Review saved — recap on its way'.", "testID": "review-submit-button", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Welcome", "issues": ["The sticky bottom CTA footer is translucent, so feature-card text ('Train', 'Grow') shows through between the two buttons. Make the footer background opaque or add bottom padding to the scroll content equal to the footer height."]},
+      {"screen": "Workout tracker", "issues": ["Stepper -/+ buttons are 34x48 (width below 44).", "RPE chips are 40x40 (below 44x44).", "Bodyweight moves (Incline Push-Up) still track kg and count toward volume; consider hiding weight for bodyweight exercises."]},
+      {"screen": "Settings", "issues": ["On web the Switch thumb uses the default teal (#009688), which is off-palette. Set thumbColor/activeThumbColor to theme colors. The switch hit area is 40x20; wrap the whole row in a Pressable."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_project_self_api.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "HIGH: Add an auth guard for all protected routes ((tabs)/_layout.tsx plus review, settings, admin, workout, academy, feedback, plan-preview, onboarding): Redirect to /welcome when !user.",
+    "MEDIUM: Replace router.replace('/(tabs)') in workout/[day].tsx:238 with router.back() or dismissTo so tabs are not stacked twice.",
+    "MEDIUM: Block swipe/hardware back on the active workout screen (gestureEnabled:false and a beforeRemove confirm) so sets are not lost.",
+    "LOW: Make the review sessions_done count unique plan_day_index to match /plan/current.",
+    "LOW: Make the welcome footer opaque; enlarge stepper/RPE touch targets to 44pt; theme the Switch thumbColor.",
+    "LOW: Add an attempt limit on verification/reset codes; soften the 'recap sent' toast."
+  ],
+  "critical_code_review_comments": [
+    "app/index.tsx and app/(tabs)/index.tsx both resolve to '/'. It works because index redirects to /(tabs), but it is ambiguous; consider moving the redirect logic into a guard.",
+    "The API base correctly uses process.env.EXPO_PUBLIC_BACKEND_URL (src/api.ts:4). On 401, auth.tsx clears the session.",
+    "Server.py is 673 lines, close to the 700-line limit; consider splitting the routers (auth, plan, workouts, admin).",
+    "_id is excluded correctly in all responses (verified, including admin users without password_hash)."
+  ],
+  "updated_files": ["/app/backend/tests/test_project_self_api.py"],
+  "success_rate": {"backend": "100% (24/24)", "frontend": "~90% (all requested flows work; auth-guard and navigation-stack bugs)"},
+  "seed_data_creation": "Pytest creates and cleans up test_*@example.com users. The UI test user test_ui_87248@example.com and its data were removed. Admin/demo seeds are untouched, apart from demo progress data not being modified.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with '-n 0' (pytest.ini enables xdist and the module fixtures are order-dependent): cd /app/backend && python -m pytest tests/test_project_self_api.py -n 0. Frontend env var is EXPO_PUBLIC_BACKEND_URL (no EXPO_BACKEND_URL). The browser automation sandbox has no pymongo, so set verify/reset hashes via a bash script, not inside the Playwright script. Tab testIDs are tab-index/tab-plan/tab-progress/tab-profile; use ':visible' because a duplicate hidden tab bar appears after a workout. The Emergent email proxy rate-limits (429) after bursts.",
+  "rca_of_issue": "Auth guard: only app/index.tsx checks useAuth(); deep links into (tabs) or stack screens bypass it. Duplicate tabs: router.replace from a pushed child swaps only the top route and leaves the original (tabs) below it."
+}

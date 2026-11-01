@@ -1,0 +1,61 @@
+import { Tabs } from "expo-router";
+import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { Platform } from "react-native";
+
+import { Icon, IconName } from "@/src/components/ui";
+import { usesNativeTabs } from "@/src/navigation";
+import { useTheme } from "@/src/theme";
+
+const TABS: { name: string; title: string; icon: IconName; iconOn: IconName; sf: string }[] = [
+  { name: "index", title: "Home", icon: "home-outline", iconOn: "home", sf: "house.fill" },
+  { name: "plan", title: "Plan", icon: "calendar-outline", iconOn: "calendar", sf: "calendar" },
+  { name: "progress", title: "Progress", icon: "stats-chart-outline", iconOn: "stats-chart", sf: "chart.bar.fill" },
+  { name: "profile", title: "Profile", icon: "person-outline", iconOn: "person", sf: "person.fill" },
+];
+
+export default function TabsLayout() {
+  const { colors } = useTheme();
+
+  if (usesNativeTabs) {
+    return (
+      <NativeTabs tintColor={colors.brandPrimary}>
+        {TABS.map((t) => (
+          <NativeTabs.Trigger key={t.name} name={t.name}>
+            <NativeTabs.Trigger.Icon sf={t.sf as any} />
+            <NativeTabs.Trigger.Label>{t.title}</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+        ))}
+      </NativeTabs>
+    );
+  }
+
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: colors.brandPrimary,
+        tabBarInactiveTintColor: colors.muted,
+        tabBarStyle: {
+          backgroundColor: colors.surfaceSecondary,
+          borderTopColor: colors.border,
+          ...(Platform.OS === "web" ? { height: 64 } : {}),
+        },
+        tabBarItemStyle: { alignSelf: "center" },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: "500" },
+        sceneStyle: { backgroundColor: colors.surface },
+      }}
+    >
+      {TABS.map((t) => (
+        <Tabs.Screen
+          key={t.name}
+          name={t.name}
+          options={{
+            title: t.title,
+            tabBarButtonTestID: `tab-${t.name}`,
+            tabBarIcon: ({ color, focused }) => <Icon name={focused ? t.iconOn : t.icon} size={22} color={color} />,
+          }}
+        />
+      ))}
+    </Tabs>
+  );
+}
