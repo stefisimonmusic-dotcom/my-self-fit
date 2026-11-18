@@ -43,3 +43,4 @@ Premium beginner-friendly fitness coaching app ("A little guidance. A lot of gro
 - Auth: Supabase Auth verifies passwords; existing users linked on first login (same password); register/reset sync to Supabase; bcrypt kept as backup if Supabase unreachable. App still uses its own JWT.
 - Progress photos: POST/GET/DELETE /api/progress-photos, signed URLs 1h; UI card in Body Profile (camera + upload, angle chips, viewer, delete).
 - MongoDB remains the live store the app reads from.
+- Verified (fork 2): all 14 collections match Mongo row-for-row and field-for-field; RLS on 16/16 tables tested with a real user session; cross-device persistence verified; 19 leftover test logins removed from Supabase Auth. 3 real users (stefisimonmusic@, hitesh.rawat@, projectselfinfor@) not yet linked to Supabase Auth - they link on next login.
