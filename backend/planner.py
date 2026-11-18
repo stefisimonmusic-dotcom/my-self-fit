@@ -18,6 +18,8 @@ GOAL_SCHEME = {
     "muscle": {"sets": 3, "reps": "8-12", "rest": 90, "label": "build muscle"},
     "fat_loss": {"sets": 3, "reps": "10-15", "rest": 60, "label": "lose fat and feel fitter"},
     "general": {"sets": 3, "reps": "10-12", "rest": 75, "label": "improve overall fitness"},
+    "endurance": {"sets": 3, "reps": "12-15", "rest": 45, "label": "build endurance"},
+    "athletic": {"sets": 3, "reps": "6-10", "rest": 90, "label": "improve athletic performance"},
     "confidence": {"sets": 2, "reps": "10-12", "rest": 75, "label": "build confidence with training"},
 }
 EXP_LEVEL = {"new": 1, "some": 2, "experienced": 3}

@@ -39,7 +39,14 @@
       "expo-secure-store",
       "expo-web-browser",
       "expo-status-bar",
-      "@react-native-vector-icons/ionicons"
+      "@react-native-vector-icons/ionicons",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Add progress photos from your gallery",
+          "cameraPermission": "Take private progress photos"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

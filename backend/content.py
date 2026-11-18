@@ -137,3 +137,16 @@ LESSONS = [
      "takeaways": ["Review weekly, honestly", "Look for patterns", "Awareness drives growth"]},
 ]
 LESSON_BY_ID = {l["id"]: l for l in LESSONS}
+
+# Nutrition basics (SELF Academy)
+_NUTRITION = [
+    ("calories-explained", "What Calories Really Are", "A calorie is a unit of energy. Your body uses energy to breathe, think, move and train. Eating roughly as much as you use keeps weight stable; consistently more or less changes it slowly over time.", ["Calories = energy", "Balance over weeks matters, not one meal", "No food is 'bad' — portions and patterns matter"]),
+    ("bmr-tdee", "BMR vs TDEE", "BMR is the energy your body needs at complete rest. TDEE adds daily movement, steps and exercise. Project SELF estimates both with the Mifflin-St Jeor equation and an activity factor — they are estimates, not lab measurements.", ["BMR = resting energy", "TDEE = BMR × activity", "Use your weight trend to fine-tune"]),
+    ("macros-101", "Protein, Carbs & Fats", "Protein (4 kcal/g) repairs and builds muscle. Carbohydrates (4 kcal/g) fuel training and your brain. Fats (9 kcal/g) support hormones and absorb vitamins. A balanced plate includes all three plus fibre-rich vegetables.", ["Protein in every meal", "Carbs fuel workouts", "Fats are essential, just energy-dense"]),
+    ("food-labels", "Reading Food Labels & Portions", "Check the serving size first — nutrition is often listed per 100 g or per serving. Compare protein and fibre to calories. Use grams or simple household measures like a katori, cup or palm-sized portion to stay consistent.", ["Serving size first", "Per 100 g makes comparison easy", "Cooked vs raw weights differ"]),
+    ("tracking-consistency", "Tracking Without Obsessing", "Tracking builds awareness, not guilt. Log most meals most days, round sensibly and repeat favourite meals to save time. Missed a day? Just log the next one — consistency beats perfection.", ["Awareness, not judgement", "Repeat meals to save time", "Progress over perfection"]),
+]
+for _id, _t, _b, _k in _NUTRITION:
+    LESSONS.append({"id": _id, "title": _t, "category": "Nutrition", "minutes": 3, "summary": _b.split(". ")[0] + ".",
+                    "body": [x.strip() + ("" if x.strip().endswith(".") else ".") for x in _b.split(". ") if x.strip()], "takeaways": _k})
+    LESSON_BY_ID[_id] = LESSONS[-1]

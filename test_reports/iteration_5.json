@@ -1,0 +1,40 @@
+{
+  "summary": "Iteration 5 tested the Supabase work: Supabase Auth login with lazy migration, register, forgot/reset password, the admin Supabase status and sync endpoints, and progress photos stored privately in Supabase Storage. The backend passed 14 of 14 pytest tests. In the frontend, the Progress photos card works for a user who has a fitness profile: angle chips, uploading through the file chooser, the thumbnail grid, the viewer with Close and Delete, and the empty state all work. The login, register and nutrition screens still work. Two issues remain. First, the photos card cannot be reached by users with no fitness profile, and that includes the demo account. Second, a deleted photo's signed URL is still served from the CDN cache. No deprecated Expo packages were found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "DELETE /api/progress-photos/{id}", "issue": "The object is removed from Storage (the storage list for the user's folder comes back empty), but the old signed URL keeps returning 200 from Cloudflare's cache (CF-Cache-Status: HIT) until the cache time runs out (default 3600s). A deleted private photo stays reachable for up to about 1 hour by anyone holding the URL. Fix: send a cache-control header with no or short max-age (e.g. 'cache-control: no-store' or 'max-age=60') in supa.upload, or use much shorter signed URL lifetimes."},
+      {"endpoint": "POST /api/progress-photos", "issue": "The Mongo record is inserted before sign_urls runs. If signing raises Unavailable, the API returns 503 but the photo record and file are still saved, so the user may upload it again and get a duplicate. The file type check also trusts the client's content_type (no magic-byte check)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Body profile / Progress photos", "issue": "<ProgressPhotos/> only renders after the early return for !p.exists (app/body-profile.tsx:71-82). Users with no fitness profile cannot see or upload progress photos, and the demo account (demo@projectself.app) is one of them, so testing as demo shows only 'Create your fitness profile'. The review request expected demo to see the card. Fix: render <ProgressPhotos/> in the empty state too, or give demo a seeded fitness profile.", "testID": "body-photos-card", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Progress photos card/viewer", "issues": ["Touch targets are below 44px: photo-upload-button, photo-viewer-close and photo-viewer-delete are 40px high, and the photo-angle chips are 36px high.", "The thumbnail label uses fontSize 10, which is hard to read. Use at least 11-12."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_supabase_integration.py", "/app/test_reports/pytest/pytest_iteration5.xml"],
+  "action_items": [
+    "Show the ProgressPhotos card even when the fitness profile does not exist (body-profile.tsx), or seed a fitness profile for demo.",
+    "Set a cache-control header (no-store or a short max-age) when uploading to Supabase Storage so deleted photos stop being served from the CDN cache.",
+    "Optional: in upload_photo, do the Mongo insert after signing succeeds, or delete the record if signing fails.",
+    "Optional: raise the photo button and chip touch targets to at least 44px."
+  ],
+  "critical_code_review_comments": [
+    "verify_login: if Supabase rejects a password but the bcrypt copy matches, the code re-syncs the password to Supabase. bcrypt is therefore still the real authority, so a password changed only in Supabase (for example from the Supabase dashboard) is overridden by the old bcrypt password. This is acceptable as a fallback, but it should be documented.",
+    "server.py is 1076 lines, over the 700-line guideline. Consider splitting the auth, photos and admin routes into separate modules.",
+    "users_on_supabase_auth is 2 of 5: the three real users have not logged in since the change, so they are not migrated yet. This is expected with lazy migration.",
+    "Running pytest in parallel (xdist, set in pytest.ini) makes the 'profiles count == mongo users' check flaky, because other workers create users at the same time. It passes when run serially."
+  ],
+  "updated_files": ["/app/backend/tests/test_supabase_integration.py"],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "~90% (all photo flows work, but the card cannot be reached for users without a fitness profile, including demo)"},
+  "seed_data_creation": "No seed data was created. The TEST_ users created by tests were deleted from Mongo by id. Their Supabase Auth users remain, as the request allowed. Mongo counts were back to baseline after cleanup (users 5, plans 12, fitness_profiles 3, measurements 1, food_entries 7, progress_photos 0).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: pytest tests/test_supabase_integration.py -n 0, because pytest.ini adds xdist. The demo user has no fitness profile, so to test progress photos in the UI, register a TEST user and PUT /api/fitness-profile first. On web, the Upload button opens a file chooser (use page.expect_file_chooser). Delete uses window.confirm.",
+  "rca_of_issue": "Deleted photos still loading: Supabase Storage sits behind the Cloudflare CDN, and a signed URL that was fetched once is cached (HIT) for the object's cache-control time (default 3600s). The DELETE call itself works (it returned 200 and the object no longer appears in the storage list)."
+}

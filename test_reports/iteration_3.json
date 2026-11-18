@@ -1,0 +1,44 @@
+{
+  "summary": "Iteration 3 checked the 7 fixes from iteration 2 and ran a short regression. Backend: 76 of 77 pytest tests pass (-n 0), covering the old suites plus the new tests/test_iteration3_fixes.py. Fixes 1, 3, 4, 6 and 7 work. Fix 2 works when you call the API directly. Through the real admin form, editing a curated food still changes its category to 'My foods', because the form does not send a category. Fix 5 is only partly met: every plan now gets protein boosts, but across 5 Profile A users, plan protein was 105-127 g of the 130 g target (81-98%). 3 of the 5 were below 85%. Calories were 1770-1811 against a 1720 target, and all items were vegetarian. Frontend regression on a 375x667 viewport passed: login, tab order Home/Plan/Nutrition/Progress, diary add/edit (quantity and meal change)/delete, Add food unit-chip reset, targets screen with the 'show math' panel, body profile, start and finish a workout from Plan, Progress tab and meal plan screen. No page errors. No deprecated Expo packages found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET/POST /api/nutrition/meal-plan(/generate)", "issue": "The protein boost is capped at 200 g per main meal (min(200, ...) in nutrition.py:638) and is only added to lunch and dinner. For Profile A this adds about +40 g of Greek yogurt. 3 of 5 test users still ended at 81-85% of the 130 g target (105.2, 109.2 and 110.9 g)."},
+      {"endpoint": "PUT /api/admin/foods/{id}", "issue": "FoodIn.category defaults to 'My foods', and the admin food form (frontend/app/nutrition/food-form.tsx:37) does not send category. Saving a curated food from the UI therefore changes its category to 'My foods'. Reproduced on Toned milk with a form-style body, then restored to 'Dairy & alternatives'. Allergens, servings, density and cuisine were kept correctly."},
+      {"endpoint": "PUT /api/admin/foods/{id}", "issue": "An empty allergens list means 'keep the existing allergens', so an admin can never clear allergens on a food. diet also defaults to 'vegan' if a client leaves it out."},
+      {"endpoint": "PUT /api/measurements/{mid}", "issue": "Unlike POST, it does not reject future dates."},
+      {"endpoint": "POST /api/nutrition/meal-plan/generate", "issue": "seed_offset = timestamp % 97, so regenerating several times within the same second returns the same plan (4 quick calls gave identical plans)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Admin edit curated food", "issue": "food-form.tsx does not send category, so the backend default 'My foods' overwrites the curated category.", "affected_testIDs": []}
+    ],
+    "design_issues": [
+      {"screen": "Progress tab", "issues": ["When total_workouts == 0, only the empty state shows. The Body progress card (log weight / open body profile) is hidden, so a new user cannot reach body tracking from Progress."]},
+      {"screen": "Add food / edit entry", "issues": ["'Delete entry' deletes straight away, with no confirmation or undo."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration3_fixes.py", "/app/backend/tests/test_nutrition.py", "/app/backend/tests/test_fitness_profile.py", "/app/backend/tests/test_project_self_api.py", "/app/test_reports/pytest/iter3_all.xml"],
+  "action_items": [
+    "MEDIUM (FIX 5): Make the protein boost close the gap reliably. Raise or remove the 200 g per-meal cap, also boost breakfast and snacks, or use a second protein food, until protein is at least 85% of target while calories stay within about ±5%.",
+    "MEDIUM (FIX 2 follow-up): Admin PUT on curated foods should keep the existing category when the body does not send one. Either make FoodIn.category Optional and fall back to f['category'], or have food-form.tsx load and send the category.",
+    "LOW: Add a way for admins to clear allergens (for example, tell 'field not sent' apart from an empty list).",
+    "LOW: Show the Body progress card on Progress even when there are no workouts yet.",
+    "LOW: Reject future dates in PUT /api/measurements/{mid}, as POST already does."
+  ],
+  "critical_code_review_comments": [
+    "nutrition.py is 837 lines and server.py is 923 lines. Consider splitting them (for example: meal-plan generator, admin foods, diary).",
+    "The admin food form scales per-100 g values through servings[0] and back again (round to 1 decimal), which can cause small rounding drift on curated foods each time they are saved.",
+    "toggle_fav upserts a partial nutrition_profiles document. ctx() and get_np() now treat a profile without activity_level as not set up, and generate() returns 400. This is correct, and favourites are kept after setup."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration3_fixes.py (new)"],
+  "success_rate": {"backend": "98.7% (76/77)", "frontend": "100% of regression flows"},
+  "seed_data_creation": "No seed data. Created test_nut_* users and test_nut_ui300001@example.com (onboarded UI user), then deleted them all with tests/cleanup_nutrition_test_users.py. Toned milk was edited and restored to kcal 58 / P 3.1 / C 4.7 / F 3.0 with category 'Dairy & alternatives'. The demo account was not touched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run backend tests with -n 0, then `python tests/cleanup_nutrition_test_users.py <extra emails>`. Only lowercase hex test_nut_ emails match the cleanup regex automatically; pass any others as arguments. Diet enum values are 'veg', 'meat', and so on (not 'vegetarian'). The admin form never sends category. The Progress body card is hidden until the first workout is logged.",
+  "rca_of_issue": "FIX 5 partial: generate() works out boost grams as gap / len(mains) / protein_per_100g * 100, but clamps the result to 200 g. For vegetarian Profile A the best protein food is low-fat Greek yogurt (about 10 g protein per 100 g), so each main meal gets at most +20 g. When the template meals start about 60 g short, the total stays near 105-110 g. FIX 2 category: custom_doc() always writes body.category, and FoodIn's default is 'My foods'. The curated branch keeps servings, density, cuisine and state, but not category."
+}

@@ -1,45 +1,45 @@
 # Project SELF — PRD
 
 ## Original problem statement
-Project SELF: a premium, beginner-friendly fitness coaching mobile app. Tagline "A little guidance. A lot of growth." Founder Stefi Simon, Founding Beta. It helps beginners understand their bodies, follow structured training, log workouts, track progress and do weekly reviews until they can coach themselves.
-
-## User choices
-- Email/password login with JWT (MongoDB)
-- Emergent-managed Resend emails
-- Rule-based plans built from curated templates
-- Seeded admin and demo accounts
-- Design agent's refined dark botanical palette
+Premium beginner-friendly fitness coaching app ("A little guidance. A lot of growth.", founder Stefi Simon, Founding Beta).
+- Extended with a complete fitness profile, body profile and measurements (request 2)
+- Extended with a nutrition system: TDEE, macros, diet, food tracking, meal plans and analytics (request 3)
 
 ## Architecture
-- Backend (FastAPI + Motor):
-  - `server.py`: auth, onboarding/plan, workouts, progress, reviews, lessons, feedback, preferences, admin, seeding
-  - `planner.py`: rule-based plan generator
-  - `content.py`: 28 exercises and 6 lessons
-  - `emails.py`: Resend proxy, guardrail gate and templates
+- Backend: FastAPI + Motor
+  - `server.py` — auth, plans, workouts, reviews, lessons, admin, fitness profile and measurements
+  - `nutrition.py` — calculations, food DB, diary, water, recipes, meal plans, analytics, assistant, admin foods
+  - `food_data.py` — 86 curated foods and 39 meal templates
+  - `planner.py`, `content.py` (lessons, including 5 nutrition lessons), `emails.py`
+- MongoDB collections: users, plans, workouts, reviews, feedback, fitness_profiles, measurements, nutrition_profiles, nutrition_calcs (history), foods (curated, admin, custom and recipes via owner_id), food_entries, water_logs, meal_plans.
 - Frontend (Expo Router):
-  - Screens: welcome, login, register, forgot, verify, onboarding, plan-preview
-  - 4 tabs: Home, Plan, Progress, Profile
-  - Other screens: `workout/[day]`, `exercise/[id]`, review, academy, founder, feedback, settings, admin
-  - Shared code: theme in `src/theme.ts`; UI kit in `src/components/ui.tsx`; AuthGate in the root layout
+  - Tabs: Home, Plan, Nutrition, Progress
+  - `/profile` opens from the Home avatar
+  - Screens: `/fitness-profile`, `/body-profile`, `/measurement`, `/nutrition/{setup,targets,add,food-form,recipe,meal-plan,analytics,assistant}`
 
-## Implemented (2026-11-01)
-- Auth:
-  - Register, login, me
-  - 6-digit email verification code and 6-digit password reset code, both limited to 5 attempts
-  - Welcome email after verification
-- Assessment: 8 steps (goal, experience, environment, equipment, days, minutes, limitations, PAR-Q readiness). A "yes" on readiness requires an acknowledgement and caps effort at RPE 6.
-- Plans:
-  - 2–3 days per week gives full body; 4–5 days gives upper/lower
-  - Exercises are swapped for injuries and filtered by available equipment
-  - Each plan and each day explains why it was chosen
-- Home "My Week": day pills, a hero card for today (or a rest-day card), quick links, founder quote, a reminder to verify email
-- Workout tracker: weight and reps steppers, set ticks, RPE per exercise, rest timer, elapsed time, summary sheet, a confirmation before leaving
-- Progress: totals, weekly streak, 28-day heatmap, workouts-per-week and volume charts, best lifts, recent sessions
-- Weekly review: 4 ratings and 3 written answers, a rule-based insight, an email recap, past reviews
-- Other screens: Academy lessons with mark-complete, founder story, beta feedback, settings (preferences and a test reminder email)
-- Admin: stats, users and feedback
+## Implemented
+- 2026-11-01: core app (auth, onboarding, plans, workout tracker, progress, review, academy, founder, feedback, settings, admin, emails)
+- 2026-11-11: fitness profile with units; body profile with SVG silhouettes (front/side/back; female/male/neutral); goal cards; measurements with charts, edit and delete; Home and Progress cards
+- 2026-11-11: nutrition setup and Mifflin-St Jeor BMR/TDEE with an equation range option; goal calories, macros, fibre and water; timeline range with milestones and observed rate; calculation history; safety restrictions (under 18, pregnancy, eating-disorder concern, diabetes/kidney)
+- 2026-11-11: food diary (6 meals); search; units g, ml, cup, tbsp, tsp and servings; edit and delete entries; copy a meal or yesterday; favourites, recent and frequent; custom foods; recipe builder; water tracker; meal plans that respect diet and allergies (replace, ±10%, regenerate, log, protein boost); analytics for 7, 30 and 90 days; rule-based Ask SELF assistant; admin food CRUD
+
+## Not implemented / limitations
+- Barcode scanning (no product database connected; the button is labelled "planned")
+- Progress photos (needs object storage)
+- Saved favourite meals and custom meal-plan templates
+- Measurement compare-two-dates view
+- AI (LLM) assistant — the current assistant is rule-based
+- Scheduled reminder emails
+- Meal-plan calories vary about ±10% from the target
 
 ## Backlog
-- P1: Scheduled reminder emails at the user's chosen time (currently only preferences are saved, plus a manual test send)
-- P1: Edit or delete logged workouts; exercise swap during a workout
-- P2: Exercise demo videos; custom fonts (Satoshi/Geist); user timezone for week boundaries; plan progression (auto-increase load)
+- P1: barcode scanning via Open Food Facts, progress photos, saved meals, LLM assistant
+- P2: compare dates, admin meal templates, scheduled reminders
+
+## Supabase (Iteration 5 — DONE)
+- Postgres reached via IPv4 pooler (SUPABASE_DB_POOLER_HOST=aws-0-ap-south-1); DB URL password had leftover [brackets], parser strips them.
+- `backend/supabase_schema.sql` (auto-applied on startup, idempotent): 14 mirror tables (typed cols + data jsonb), subscription_plans + user_entitlements (structure only, 'free' plan seeded), RLS on all tables (users read own rows only), private `progress-photos` bucket + storage read-own policy.
+- `backend/supa.py`: MongoDB -> Supabase sync every 60s (changed rows only, mirrors deletes, Mongo never modified; secrets like password_hash excluded). Admin: GET /api/admin/supabase, POST /api/admin/supabase/sync.
+- Auth: Supabase Auth verifies passwords; existing users linked on first login (same password); register/reset sync to Supabase; bcrypt kept as backup if Supabase unreachable. App still uses its own JWT.
+- Progress photos: POST/GET/DELETE /api/progress-photos, signed URLs 1h; UI card in Body Profile (camera + upload, angle chips, viewer, delete).
+- MongoDB remains the live store the app reads from.

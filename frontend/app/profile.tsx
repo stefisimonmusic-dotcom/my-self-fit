@@ -3,8 +3,7 @@ import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
-import { Card, ListRow, Tag } from "@/src/components/ui";
-import { usesNativeTabs } from "@/src/navigation";
+import { Card, Header, ListRow, Tag } from "@/src/components/ui";
 import { font, makeStyles, radius, spacing } from "@/src/theme";
 
 export default function Profile() {
@@ -12,14 +11,11 @@ export default function Profile() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, signOut } = useAuth();
-  const bottomChrome = usesNativeTabs ? insets.bottom : 0;
 
   return (
     <View style={s.root}>
-      <View style={[s.header, { paddingTop: insets.top + spacing.md }]}>
-        <Text style={s.title}>Profile</Text>
-      </View>
-      <ScrollView contentContainerStyle={[s.content, { paddingBottom: bottomChrome + spacing.xl }]}>
+      <Header title="Profile" />
+      <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + spacing.xl }]}>
         <Card style={s.me}>
           <View style={s.avatar}>
             <Text style={s.avatarText}>{user?.name?.[0]?.toUpperCase()}</Text>
@@ -37,6 +33,9 @@ export default function Profile() {
 
         <Text style={s.group}>GROW</Text>
         <Card style={s.list}>
+          <ListRow icon="body-outline" label="Body profile" sub="Silhouette, goals and measurements" onPress={() => router.push("/body-profile")} testID="profile-body-row" />
+          <ListRow icon="create-outline" label="Edit fitness profile" sub="Age, height, weight, goals and training" onPress={() => router.push("/fitness-profile")} testID="profile-fitness-row" />
+          <ListRow icon="nutrition-outline" label="Nutrition setup" sub="Activity, diet, allergies & targets" onPress={() => router.push("/nutrition/setup")} testID="profile-nutrition-row" />
           <ListRow icon="clipboard-outline" label="Weekly review" sub="Reflect, rate and set next week's focus" onPress={() => router.push("/review")} testID="profile-review-row" />
           <ListRow icon="school-outline" label="SELF Academy" sub="Short lessons from Stefi" onPress={() => router.push("/academy")} testID="profile-academy-row" />
           <ListRow icon="refresh-outline" label="Retake assessment" sub="Regenerate your plan" onPress={() => router.push("/onboarding")} testID="profile-retake-row" />

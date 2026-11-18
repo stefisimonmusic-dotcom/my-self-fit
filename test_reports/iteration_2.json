@@ -1,0 +1,50 @@
+{
+  "summary": "Tested Fitness/Body profile + Nutrition system (backend + mobile UI at 390x844) and ran regression. Backend: the new tests/test_nutrition.py passed 12 of 13. The existing suites (test_project_self_api.py + test_fitness_profile.py) passed 59 of 59 when run serially. All 3 acceptance profiles match Mifflin-St Jeor exactly. A: BMR 1339, TDEE 2075, target 1720. B: BMR 1709, TDEE 2948, target TDEE+250. C: BMR 1213, target equals TDEE. Macros reconcile within ±10 kcal of the target. The review request's expected values for B (1694/2922) and C (1233/1695) are arithmetically wrong; the app is correct. Diet rules in the meal plan held (vegan: no dairy/egg/meat; vegetarian: no meat/fish/egg). Also verified: unit conversion, totals, copy, water, favourites, quick lists, custom food and recipe maths, isolation (404/403), admin 403, safety restrictions (under 18, ED concern, pregnancy, diabetes), and recalculation plus history on weight change. One crash found (HTTP 500): toggling a favourite before nutrition setup breaks /nutrition/targets and /nutrition/diary. Frontend: every requested flow worked, with no page errors. Deprecated packages: none detected (no expo-av, expo-barcode-scanner or expo-background-fetch).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/nutrition/favourites/{fid} -> GET /api/nutrition/targets, GET /api/nutrition/diary", "issue": "toggle_fav upserts nutrition_profiles with only favourite_foods. compute_targets then sees np as truthy and reads np['activity_level'], which raises KeyError and returns 500 (seen in the backend log). Reproduce: new user, PUT fitness-profile, favourite any food from Add food, then open the Nutrition tab: the diary returns 500. GET /nutrition/profile also returns exists:true. Fix: store favourites separately or treat a profile as existing only if activity_level/goal are set (nutrition.py:51, 347, 374, 472).", "priority": "HIGH"},
+      {"endpoint": "PUT /api/admin/foods/{fid}", "issue": "Editing a curated food rebuilds the doc with custom_doc(), which wipes allergens (the frontend form never sends them, so milk loses 'dairy'), density (ml/cup/tbsp units disappear), the extra serving sizes, cuisine and state. Allergy filtering for the meal plan and food warnings then becomes silently wrong. seed_foods uses $setOnInsert, so the data is never restored. Fix: update only the edited fields and keep allergens, density and servings (nutrition.py:783-790). Found by code review only; I did not edit seed foods.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "PUT/DELETE /api/measurements/{id}", "issue": "Only POST syncs fitness_profiles.weight_kg. Editing the latest weight (60 -> 62) or deleting it leaves the profile at 60, so nutrition targets stay stale (server.py:830-855)."},
+      {"endpoint": "POST /api/nutrition/recipes", "issue": "recipe_doc hardcodes diet 'vegan' and allergens []. A recipe with chicken or paneer passes allowed() and fits_preferences for vegan or allergy profiles. Inherit the strictest diet and the union of ingredient allergens (nutrition.py:490)."},
+      {"endpoint": "GET /api/nutrition/meal-plan", "issue": "The generator scales portions on kcal only. Vegetarian profile A: plan at 1717/1720 kcal but protein 73/130 g, carbs 211/192, fat 64/48. The protein target is missed by about 44%."},
+      {"endpoint": "GET /api/nutrition/analytics", "issue": "workouts count compares the completed_at ISO string to a date string. It works now because of lexicographic order, but it is fragile. Low priority."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Add food detail", "issue": "When you switch units, the quantity is kept. The default is '1 cup (160 g)' with qty 1, so typing 200 previews 39,360 kcal / 32,000 g, and switching to grams keeps '1'. Reset the quantity when the unit changes, or add a sanity warning.", "testID": "food-quantity-input", "priority": "low"}
+    ],
+    "integration_issues": [
+      {"flow": "Favourite before setup", "issue": "The Nutrition tab breaks (diary 500) after a user favourites a food without completing nutrition setup. See backend critical #1.", "affected_testIDs": ["food-favourite-toggle", "nutrition-summary-card"]}
+    ],
+    "design_issues": [
+      {"screen": "Tabs", "issues": ["Tab order is Home, Plan, Progress, Nutrition; the spec says Home, Plan, Nutrition, Progress ((tabs)/_layout.tsx:10-13)."]},
+      {"screen": "Measurement", "issues": ["An empty save only shows a transient toast and there is no inline error. Acceptable."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_nutrition.py", "/app/backend/tests/test_fitness_profile.py", "/app/backend/tests/test_project_self_api.py", "/app/backend/tests/cleanup_nutrition_test_users.py", "/app/test_reports/pytest/pytest_nutrition.xml"],
+  "action_items": [
+    "HIGH: Fix the favourites upsert that creates a partial nutrition profile and crashes /nutrition/targets and /nutrition/diary with KeyError 'activity_level'.",
+    "HIGH: Admin food edit must not wipe allergens, density, servings, cuisine or state on curated foods. Patch only the edited fields.",
+    "MEDIUM: Re-sync profile weight_kg from the latest measurement on measurement PUT/DELETE.",
+    "MEDIUM: Recipes should inherit diet and allergens from their ingredients.",
+    "MEDIUM: Make the meal plan generator protein-aware (e.g. add or boost protein foods to close the gap).",
+    "LOW: Reset the Add-food quantity when the unit changes. Reorder tabs to Home, Plan, Nutrition, Progress if the spec is strict."
+  ],
+  "critical_code_review_comments": [
+    "nutrition.py is 807 lines (over 700). Split it into calc, foods/diary, meal-plan and assistant modules.",
+    "Several endpoints take a raw `body: dict` (meal-plan generate/replace/log) instead of Pydantic models.",
+    "food-form has no allergen field, so custom foods are always allergen-free.",
+    "test_fitness_profile.py tests depend on order (the profile is created in an earlier test). With pytest.ini '-n --dist loadscope' they fail intermittently: 2 failed under xdist, all passed with -n 0."
+  ],
+  "updated_files": ["/app/backend/tests/test_nutrition.py (new)", "/app/backend/tests/cleanup_nutrition_test_users.py (new)"],
+  "success_rate": {"backend": "98% (71/72; 1 failing = favourites 500)", "frontend": "100% of requested flows worked (1 low-priority UX issue)"},
+  "seed_data_creation": "Only TEST users (test_nut_*, test_ui_693ecf@example.com), plus their data and one TEST admin food that was created and then deleted. All removed with cleanup_nutrition_test_users.py. The demo account has 0 fitness/nutrition/diary/measurement records (verified), and the public food count is unchanged at 86.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run the backend tests serially with `-n 0` (pytest.ini enables xdist). Afterwards run `python tests/cleanup_nutrition_test_users.py`. Fitness-profile enums: experience new/some/experienced; goals fat_loss/muscle/strength/general/endurance/athletic/confidence; session_minutes 20/30/45/60. Nutrition goals: fat_loss/muscle_gain/recomp/maintain/... Opening /nutrition/add directly without a ?date= param makes the save fail; use diary-add-{meal}.",
+  "rca_of_issue": "Favourites 500: nutrition.py:472 runs update_one({user_id}, {$addToSet: {favourite_foods}}, upsert=True) on nutrition_profiles. ctx() then loads this partial doc, and compute_targets gets past the `if not np` check, reaches ACTIVITY[np['activity_level']] and raises KeyError. Mitigation: keep favourites in their own collection, or make the ready check require activity_level and goal."
+}

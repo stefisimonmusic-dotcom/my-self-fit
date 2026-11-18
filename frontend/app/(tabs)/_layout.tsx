@@ -9,8 +9,8 @@ import { useTheme } from "@/src/theme";
 const TABS: { name: string; title: string; icon: IconName; iconOn: IconName; sf: string }[] = [
   { name: "index", title: "Home", icon: "home-outline", iconOn: "home", sf: "house.fill" },
   { name: "plan", title: "Plan", icon: "calendar-outline", iconOn: "calendar", sf: "calendar" },
+  { name: "nutrition", title: "Nutrition", icon: "nutrition-outline", iconOn: "nutrition", sf: "fork.knife" },
   { name: "progress", title: "Progress", icon: "stats-chart-outline", iconOn: "stats-chart", sf: "chart.bar.fill" },
-  { name: "profile", title: "Profile", icon: "person-outline", iconOn: "person", sf: "person.fill" },
 ];
 
 export default function TabsLayout() {

@@ -8,6 +8,7 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
+import { BodySummaryCard } from "@/src/components/BodySummaryCard";
 import { Button, Card, ErrorState, Icon, IconName, Loading, tap } from "@/src/components/ui";
 import { usePlan, WEEKDAYS } from "@/src/hooks";
 import { IMAGES, usesNativeTabs } from "@/src/navigation";
@@ -58,6 +59,9 @@ export default function Home() {
           <Text style={s.greet}>{greet},</Text>
           <Text style={s.name} testID="home-user-name">{user?.name}</Text>
         </View>
+        <Pressable style={s.avatar} onPress={() => router.push("/profile")} testID="home-profile-button">
+          <Text style={s.avatarText}>{user?.name?.[0]?.toUpperCase()}</Text>
+        </Pressable>
         <View style={s.ring} testID="home-week-progress">
           <Text style={s.ringNum}>
             {plan.sessions_done}/{plan.days_per_week}
@@ -155,6 +159,8 @@ export default function Home() {
           )}
         </Animated.View>
 
+        <BodySummaryCard />
+
         <View style={s.quickRow}>
           {quick.map((q) => (
             <Pressable key={q.id} style={({ pressed }) => [s.quick, pressed && { opacity: 0.85 }]} onPress={() => router.push(q.href)} testID={q.id}>
@@ -182,6 +188,8 @@ const useStyles = makeStyles((c) => ({
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: spacing.lg, paddingBottom: spacing.md, backgroundColor: c.surface },
   greet: { color: c.muted, fontSize: font.base },
   name: { color: c.onSurface, fontSize: font.xxl, fontWeight: "500" },
+  avatar: { width: 44, height: 44, borderRadius: radius.pill, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center", marginRight: spacing.sm },
+  avatarText: { color: c.onBrandPrimary, fontSize: font.lg, fontWeight: "500" },
   ring: { alignItems: "center", paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border },
   ringNum: { color: c.brandPrimary, fontSize: font.xl, fontWeight: "500" },
   ringLabel: { color: c.muted, fontSize: 11 },

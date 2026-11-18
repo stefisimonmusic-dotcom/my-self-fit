@@ -7,18 +7,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
+import { GoalCards } from "@/src/components/GoalCards";
 import { Button, Icon, IconName, OptionCard, tap, useToast } from "@/src/components/ui";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
 type Opt = { value: string | number; label: string; description?: string; icon?: IconName };
 
-const GOALS: Opt[] = [
-  { value: "general", label: "Get fitter overall", description: "Feel stronger, move better, more energy", icon: "leaf-outline" },
-  { value: "fat_loss", label: "Lose fat", description: "Higher reps, shorter rests, steady progress", icon: "flame-outline" },
-  { value: "muscle", label: "Build muscle", description: "Moderate reps with gradual overload", icon: "body-outline" },
-  { value: "strength", label: "Get stronger", description: "Lower reps, longer rests, heavier lifts", icon: "barbell-outline" },
-  { value: "confidence", label: "Feel confident training", description: "Learn the basics without pressure", icon: "happy-outline" },
-];
 const EXPERIENCE: Opt[] = [
   { value: "new", label: "Brand new", description: "I've never followed a training plan", icon: "sparkles-outline" },
   { value: "some", label: "Some experience", description: "I've trained on and off before", icon: "walk-outline" },
@@ -144,7 +138,7 @@ export default function Onboarding() {
           <Text style={s.title} testID="onboarding-question-title">{TITLES[current][0]}</Text>
           <Text style={s.sub}>{TITLES[current][1]}</Text>
           <View style={s.options}>
-            {current === "goal" && single(GOALS, "goal")}
+            {current === "goal" && <GoalCards value={a.goal || null} onChange={(v) => setA((p) => ({ ...p, goal: v ?? "" }))} testIDPrefix="onboarding-option-goal" />}
             {current === "experience" && single(EXPERIENCE, "experience")}
             {current === "environment" && single(ENVIRONMENT, "environment")}
             {current === "days" && single(DAYS, "days_per_week")}

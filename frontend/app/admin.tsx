@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { useState } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
-import { Card, Chip, ErrorState, Header, HScroll, Loading, Tag } from "@/src/components/ui";
+import { Button, Card, Chip, ErrorState, Header, HScroll, Loading, Tag } from "@/src/components/ui";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
 export default function Admin() {
@@ -13,9 +14,11 @@ export default function Admin() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const [tab, setTab] = useState<"overview" | "users" | "feedback">("overview");
+  const router = useRouter();
+  const [tab, setTab] = useState<"overview" | "users" | "feedback" | "foods">("overview");
   const stats = useQuery({ queryKey: ["admin", "stats"], queryFn: () => api<any>("/admin/stats"), enabled: user?.role === "admin" });
   const users = useQuery({ queryKey: ["admin", "users"], queryFn: () => api<any[]>("/admin/users"), enabled: user?.role === "admin" });
+  const foods = useQuery({ queryKey: ["admin-foods"], queryFn: () => api<any[]>("/admin/foods"), enabled: user?.role === "admin" });
   const feedback = useQuery({ queryKey: ["admin", "feedback"], queryFn: () => api<any[]>("/admin/feedback"), enabled: user?.role === "admin" });
 
   if (user?.role !== "admin")
@@ -33,7 +36,7 @@ export default function Admin() {
     <View style={s.root}>
       <Header title="Admin dashboard" subtitle="Founding Beta overview" />
       <HScroll>
-        {(["overview", "users", "feedback"] as const).map((t) => (
+        {(["overview", "users", "feedback", "foods"] as const).map((t) => (
           <Chip key={t} label={t[0].toUpperCase() + t.slice(1)} selected={tab === t} onPress={() => setTab(t)} testID={`admin-tab-${t}`} />
         ))}
       </HScroll>
@@ -81,6 +84,17 @@ export default function Admin() {
                 </Card>
               ))
             : null}
+          {tab === "foods" ? (
+            <>
+              <Text style={s.caption}>Public food database ({foods.data?.length ?? 0}). User diaries, health details and photos are never shown here.</Text>
+              <Button title="Add food" small icon="add" onPress={() => router.push({ pathname: "/nutrition/food-form", params: { admin: "1" } })} testID="admin-add-food" />
+              {foods.data?.map((f) => (
+                <Pressable key={f.id} onPress={() => router.push({ pathname: "/nutrition/food-form", params: { admin: "1", id: f.id } })} testID={`admin-food-${f.id}`}>
+                  <Card style={s.item}><Text style={s.itemTitle}>{f.name}</Text><Text style={s.caption}>{f.category} · {f.kcal} kcal · P {f.protein} · C {f.carbs} · F {f.fat} per 100 g</Text></Card>
+                </Pressable>
+              ))}
+            </>
+          ) : null}
           {tab === "feedback" ? (
             feedback.data?.length ? (
               feedback.data.map((f) => (

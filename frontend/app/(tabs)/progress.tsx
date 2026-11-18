@@ -2,6 +2,8 @@ import { useRouter } from "expo-router";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useFitnessProfile, useMeasurements } from "@/src/body";
+import { BodyProgressChart } from "@/src/components/BodyProgress";
 import { Button, Card, ErrorState, Icon, Loading } from "@/src/components/ui";
 import { formatDuration, useProgress } from "@/src/hooks";
 import { usesNativeTabs } from "@/src/navigation";
@@ -34,6 +36,28 @@ function Bars({ data, valueKey, testID, unit }: { data: any[]; valueKey: string;
   );
 }
 
+function BodyProgressSection() {
+  const s = useStyles();
+  const router = useRouter();
+  const { data: p } = useFitnessProfile();
+  const { data: ms } = useMeasurements();
+  if (!p) return null;
+  return (
+    <Card testID="progress-body-card">
+      <View style={s.bodyHead}>
+        <Text style={[s.cardTitle, s.flex]}>Body progress</Text>
+        <Button title="Log" small icon="add" onPress={() => router.push(p.exists ? "/measurement" : "/fitness-profile")} testID="progress-body-log-button" />
+      </View>
+      {p.exists && ms && ms.length ? (
+        <BodyProgressChart profile={p} measurements={ms} testIDPrefix="progress-body" />
+      ) : (
+        <Text style={s.caption}>{p.exists ? "No measurements yet. Log your weight or measurements to see your trend." : "Create your fitness profile to start tracking weight and measurements."}</Text>
+      )}
+      <Button title="Open body profile" variant="ghost" small onPress={() => router.push("/body-profile")} testID="progress-open-body-button" style={s.bodyBtn} />
+    </Card>
+  );
+}
+
 export default function ProgressTab() {
   const s = useStyles();
   const { colors } = useTheme();
@@ -61,6 +85,7 @@ export default function ProgressTab() {
           <Text style={s.emptyTitle}>Complete your first workout to see progress</Text>
           <Text style={s.sub}>Every set you log builds your story here.</Text>
           <Button title="Go to today's plan" onPress={() => router.push("/(tabs)")} testID="progress-go-home-button" />
+          <BodyProgressSection />
         </View>
       </View>
     );
@@ -86,6 +111,8 @@ export default function ProgressTab() {
             </View>
           ))}
         </View>
+
+        <BodyProgressSection />
 
         <Card>
           <Text style={s.cardTitle}>Consistency · last 4 weeks</Text>
@@ -175,4 +202,6 @@ const useStyles = makeStyles((c) => ({
   liftRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: c.divider },
   liftName: { color: c.onSurface, fontSize: font.base, flex: 1 },
   liftVal: { color: c.brandPrimary, fontSize: font.base },
+  bodyHead: { flexDirection: "row", alignItems: "center", marginBottom: spacing.sm },
+  bodyBtn: { marginTop: spacing.md },
 }));

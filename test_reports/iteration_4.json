@@ -1,0 +1,26 @@
+{
+  "summary": "Backend-only check of the follow-up fixes from iteration 3: 24/24 pytest tests pass with -n 0 (6 new tests in tests/test_iteration4_fixes.py, plus 18 in the test_iteration3_fixes.py + test_nutrition.py regression). (1) Protein boost: 3 fresh Profile A users (vegetarian, 4 meals, 130 g target) got GET /nutrition/meal-plan protein of 125.4, 125.0 and 123.0 g (95-96%). Calories were 1753-1764 against a 1720 target (+1.9 to +2.6%), and every food was vegetarian (no meat, fish or egg). All 12 regenerated plans in the variety test were also at or above 85%. (2) Admin PUT /admin/foods/{id} without a category kept Toned milk in 'Dairy & alternatives', along with allergens, servings, density, cuisine, state, source and diet. The original document was restored exactly. (3) PUT /measurements/{id} with a date 5 days ahead returns 422 'Date cannot be in the future' and leaves the record unchanged. (4) /meal-plan/generate called twice in a row gave different plans in 6/6 pairs.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET/POST /api/nutrition/meal-plan", "issue": "The boost always adds the same food (Greek yogurt, 95-140 g) to breakfast, lunch and dinner. One plan put both curd (125 g) and Greek yogurt (140 g) in the same meal (Moong dal with rice & curd). It works, but it is repetitive and feels odd as a meal. Consider rotating protein sources or skipping meals that already have a dairy item."},
+      {"endpoint": "PUT /api/admin/foods/{id}", "issue": "Still open from iteration 3 (LOW): an empty allergens list means 'keep the existing allergens', so an admin cannot clear allergens. Also, category == 'My foods' is treated as 'not sent', so an admin cannot deliberately move a curated food into 'My foods' (an edge case, likely fine)."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": [], "react_native_issues": []},
+  "test_report_links": ["/app/backend/tests/test_iteration4_fixes.py", "/app/test_reports/pytest/iter4_fixes.xml", "/app/test_reports/pytest/iter4_regression.xml"],
+  "action_items": [
+    "LOW: Vary the protein-boost food (for example tofu, paneer or soya chunks for vegetarians) and avoid adding Greek yogurt to a meal that already contains curd.",
+    "LOW: Let admins clear allergens (tell 'not sent' apart from an empty list)."
+  ],
+  "critical_code_review_comments": [
+    "nutrition.py (838 lines) and server.py (925 lines) are still over 700 lines and should be split.",
+    "Variety now comes from seed_offset = microsecond % 997, which still lands on the same template by chance now and then. That is fine; 6/6 back-to-back pairs differed."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration4_fixes.py (new)"],
+  "success_rate": {"backend": "100% (24/24)", "frontend": "not tested (backend only)"},
+  "seed_data_creation": "No seed data. Created 5 test_it4_* users plus 14 test_nut_* users (from the regression suites). All were deleted by their exact ids. Toned milk was restored to its exact original document (Dairy & alternatives, 58 kcal). The demo and admin accounts were not modified.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with -n 0. tests/test_iteration4_fixes.py cleans up its own users by id. The older suites leave test_nut_* users behind, so snapshot the user ids before the run and delete only the new ones afterwards. The frontend .env key is EXPO_PUBLIC_BACKEND_URL (the tests fall back to it)."
+}

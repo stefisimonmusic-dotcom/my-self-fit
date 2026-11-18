@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="5" time="7.626" timestamp="2026-11-11T12:21:14.781804+00:00" hostname="agent-env-5991143e-d5cc-4c12-858c-df6bbbe7178b"><testcase classname="tests.test_iteration3_fixes.TestFavBeforeSetup" name="test_fav_then_targets_diary_profile_plan" time="2.037" /><testcase classname="tests.test_iteration3_fixes.TestAdminCuratedEdit" name="test_edit_toned_milk_keeps_metadata" time="1.105" /><testcase classname="tests.test_iteration3_fixes.TestMeasurementResync" name="test_put_delete_resync" time="2.265" /><testcase classname="tests.test_iteration3_fixes.TestRecipeInheritance" name="test_chicken_paneer_recipe" time="1.199"><failure message="AssertionError: assert (200 == 200 and 'veg' == 'vegetarian'&#10; +  where 200 = &lt;Response [200]&gt;.status_code&#10;  &#10;  - vegetarian&#10;  + veg)">tests/test_iteration3_fixes.py:153: in test_chicken_paneer_recipe
+    assert r.status_code == 200 and r.json()["diet"] == "vegetarian" and r.json()["allergens"] == ["dairy"]
+E   AssertionError: assert (200 == 200 and 'veg' == 'vegetarian'
+E    +  where 200 = &lt;Response [200]&gt;.status_code
+E     
+E     - vegetarian
+E     + veg)</failure></testcase><testcase classname="tests.test_iteration3_fixes.TestProteinBoost" name="test_profile_a_plan" time="0.921"><failure message="assert 110.2 &gt;= (0.85 * 130)">tests/test_iteration3_fixes.py:167: in test_profile_a_plan
+    assert plan["totals"]["protein"] &gt;= 0.85 * prot_t
+E   assert 110.2 &gt;= (0.85 * 130)</failure></testcase></testsuite></testsuites>

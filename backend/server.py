@@ -22,6 +22,10 @@ load_dotenv(ROOT_DIR / '.env')
 from content import EXERCISES, EX_BY_ID, LESSONS, LESSON_BY_ID  # noqa: E402
 from planner import generate_plan  # noqa: E402
 import emails  # noqa: E402
+import nutrition  # noqa: E402
+import supa  # noqa: E402
+from fastapi import File, Form, UploadFile  # noqa: E402
+import uuid  # noqa: E402
 
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
@@ -164,6 +168,9 @@ def check_pw(p: str, h: str) -> bool:
         return False
 
 
+DUMMY_HASH = hash_pw(secrets.token_hex(8))
+
+
 def make_token(user_id: str) -> str:
     return jwt.encode({"sub": user_id, "exp": now() + timedelta(days=JWT_DAYS), "type": "access"}, JWT_SECRET, algorithm="HS256")
 
@@ -234,6 +241,51 @@ class ResetIn(BaseModel):
     password: str = Field(min_length=8, max_length=72)
 
 
+async def link_supabase(doc: dict, password: str) -> Optional[str]:
+    """Create (or find) the user's Supabase Auth account and store its id on the Mongo user."""
+    sid = await supa.create_user(doc["email"], password, doc.get("name", ""), str(doc["_id"]))
+    if sid:
+        await db.users.update_one({"_id": doc["_id"]}, {"$set": {"supabase_user_id": sid}})
+    return sid
+
+
+async def verify_login(doc: dict, password: str) -> bool:
+    """Supabase Auth verifies passwords. Existing users are moved over on their first successful
+    login (their current password keeps working). The bcrypt copy is kept as a backup and is
+    used only if Supabase is unreachable or still needs the password re-synced."""
+    legacy_ok = lambda: check_pw(password, doc.get("password_hash", ""))  # noqa: E731
+    if not supa.enabled():
+        return legacy_ok()
+    try:
+        sid = doc.get("supabase_user_id")
+        if sid:
+            if await supa.sign_in(doc["email"], password):
+                return True
+            if legacy_ok():  # Supabase copy out of date (e.g. reset while it was down): re-sync it
+                await supa.set_password(sid, password)
+                return True
+            return False
+        if not legacy_ok():
+            return False
+        await link_supabase(doc, password)
+        return True
+    except supa.Unavailable:
+        logger.warning("Supabase Auth unreachable; using backup password check")
+        return legacy_ok()
+
+
+async def sync_supabase_password(doc: dict, password: str):
+    if not supa.enabled():
+        return
+    try:
+        if doc.get("supabase_user_id"):
+            await supa.set_password(doc["supabase_user_id"], password)
+        else:
+            await link_supabase(doc, password)
+    except supa.Unavailable:
+        logger.warning("Supabase Auth unreachable; password will re-sync on next login")
+
+
 @api.post("/auth/register")
 async def register(body: RegisterIn):
     email = str(body.email).lower().strip()
@@ -242,6 +294,7 @@ async def register(body: RegisterIn):
     user = User(email=email, name=body.name.strip(), password_hash=hash_pw(body.password))
     res = await db.users.insert_one(user.to_mongo())
     doc = await db.users.find_one({"_id": res.inserted_id})
+    await sync_supabase_password(doc, body.password)
     await send_verification(doc)
     return {"token": make_token(str(res.inserted_id)), "user": User.from_mongo(doc).safe()}
 
@@ -250,8 +303,12 @@ async def register(body: RegisterIn):
 async def login(body: LoginIn):
     email = str(body.email).lower().strip()
     doc = await db.users.find_one({"email": email})
-    if not doc or not check_pw(body.password, doc.get("password_hash", "")):
+    if not doc:
+        check_pw(body.password, DUMMY_HASH)  # equal timing for unknown emails
         raise HTTPException(401, "Incorrect email or password")
+    if not await verify_login(doc, body.password):
+        raise HTTPException(401, "Incorrect email or password")
+    doc = await db.users.find_one({"_id": doc["_id"]})
     return {"token": make_token(str(doc["_id"])), "user": User.from_mongo(doc).safe()}
 
 
@@ -308,6 +365,7 @@ async def reset_password(body: ResetIn):
         raise HTTPException(400, "Invalid or expired code")
     await db.users.update_one({"_id": doc["_id"]}, {"$set": {"password_hash": hash_pw(body.password)},
                                                    "$unset": {"reset_hash": "", "reset_expires": ""}})
+    await sync_supabase_password(doc, body.password)
     return {"message": "Password updated. Please sign in."}
 
 
@@ -335,6 +393,10 @@ async def onboarding(body: AssessmentIn, user: User = Depends(current_user)):
     plan = Plan(user_id=user.id, **plan_data)
     res = await db.plans.insert_one(plan.to_mongo())
     await db.users.update_one({"_id": ObjectId(user.id)}, {"$set": {"onboarded": True, "assessment": a}})
+    # Keep the fitness profile's training answers in sync (only updates an existing profile).
+    await db.fitness_profiles.update_one({"user_id": user.id}, {"$set": {
+        "primary_goal": body.goal, "experience": body.experience, "environment": body.environment,
+        "equipment": body.equipment, "days_per_week": body.days_per_week, "session_minutes": body.session_minutes}})
     saved = await db.plans.find_one({"_id": res.inserted_id})
     return Plan.from_mongo(saved).public()
 
@@ -627,7 +689,329 @@ async def admin_feedback(_: User = Depends(admin_user)):
     return [Feedback.from_mongo(d).public() for d in docs]
 
 
+# ---------------- Fitness profile & body measurements ----------------
+GOALS = {"fat_loss", "muscle", "strength", "general", "endurance", "athletic", "confidence"}
+EXPERIENCES = {"new", "some", "experienced"}
+ENVIRONMENTS = {"home", "gym"}
+EQUIPMENT = {"dumbbells", "bands", "kettlebell", "bench"}
+GENDERS = {"female", "male", "non_binary", "prefer_not", "self_describe"}
+ILLUSTRATIONS = {"female", "male", "neutral"}
+TRAINING_KEYS = ("primary_goal", "experience", "environment", "equipment", "days_per_week", "session_minutes")
+MEASURE_KEYS = ("weight_kg", "waist_cm", "hip_cm", "chest_cm", "arm_cm", "thigh_cm")
+
+
+class FitnessProfile(BaseDocument):
+    user_id: str
+    age: Optional[int] = None
+    dob: Optional[str] = None
+    gender: Optional[str] = None
+    gender_self: Optional[str] = None
+    height_cm: Optional[float] = None
+    height_unit: str = "cm"
+    weight_kg: Optional[float] = None
+    weight_unit: str = "kg"
+    goal_weight_kg: Optional[float] = None
+    primary_goal: Optional[str] = None
+    secondary_goal: Optional[str] = None
+    experience: Optional[str] = None
+    environment: Optional[str] = None
+    equipment: List[str] = Field(default_factory=list)
+    days_per_week: Optional[int] = None
+    session_minutes: Optional[int] = None
+    illustration: str = "neutral"
+    updated_at: str = Field(default_factory=lambda: iso(now()))
+
+
+class Measurement(BaseDocument):
+    user_id: str
+    date: str
+    weight_kg: Optional[float] = None
+    waist_cm: Optional[float] = None
+    hip_cm: Optional[float] = None
+    chest_cm: Optional[float] = None
+    arm_cm: Optional[float] = None
+    thigh_cm: Optional[float] = None
+    created_at: str = Field(default_factory=lambda: iso(now()))
+
+
+def age_from_dob(dob: str) -> int:
+    d = datetime.strptime(dob, "%Y-%m-%d").date()
+    t = now().date()
+    return t.year - d.year - ((t.month, t.day) < (d.month, d.day))
+
+
+class FitnessProfileIn(BaseModel):
+    age: Optional[int] = Field(default=None, ge=13, le=100)
+    dob: Optional[str] = None
+    gender: Optional[str] = None
+    gender_self: Optional[str] = Field(default=None, max_length=40)
+    height_cm: float = Field(ge=90, le=250)
+    height_unit: str = "cm"
+    weight_kg: float = Field(ge=25, le=400)
+    weight_unit: str = "kg"
+    goal_weight_kg: Optional[float] = Field(default=None, ge=25, le=400)
+    primary_goal: str
+    secondary_goal: Optional[str] = None
+    experience: str
+    environment: str
+    equipment: List[str] = []
+    days_per_week: int = Field(ge=2, le=5)
+    session_minutes: int
+    illustration: str = "neutral"
+    regenerate_plan: bool = False
+
+
+def validate_profile(b: FitnessProfileIn):
+    if b.dob:
+        try:
+            a = age_from_dob(b.dob)
+        except ValueError:
+            raise HTTPException(422, "Date of birth must be a valid date")
+        if not 13 <= a <= 100:
+            raise HTTPException(422, "Age must be between 13 and 100")
+    elif b.age is None:
+        raise HTTPException(422, "Enter your age or date of birth")
+    checks = [
+        (b.gender is None or b.gender in GENDERS, "Invalid gender"),
+        (b.height_unit in ("cm", "ft"), "Invalid height unit"),
+        (b.weight_unit in ("kg", "lbs"), "Invalid weight unit"),
+        (b.primary_goal in GOALS, "Choose a primary goal"),
+        (b.secondary_goal is None or (b.secondary_goal in GOALS and b.secondary_goal != b.primary_goal), "Secondary goal must differ from primary goal"),
+        (b.experience in EXPERIENCES, "Choose an experience level"),
+        (b.environment in ENVIRONMENTS, "Choose a training environment"),
+        (set(b.equipment) <= EQUIPMENT, "Invalid equipment"),
+        (b.session_minutes in (20, 30, 45, 60), "Choose a workout duration"),
+        (b.illustration in ILLUSTRATIONS, "Invalid illustration"),
+    ]
+    for ok, msg in checks:
+        if not ok:
+            raise HTTPException(422, msg)
+
+
+def profile_out(p: FitnessProfile, exists: bool = True) -> dict:
+    d = p.public()
+    d["exists"] = exists
+    d["age_display"] = age_from_dob(p.dob) if p.dob else p.age
+    return d
+
+
+@api.get("/fitness-profile")
+async def get_fitness_profile(user: User = Depends(current_user)):
+    doc = await db.fitness_profiles.find_one({"user_id": user.id})
+    if doc:
+        return profile_out(FitnessProfile.from_mongo(doc))
+    a = user.assessment or {}
+    # No saved profile yet: prefill only training answers the user already gave in the assessment.
+    p = FitnessProfile(user_id=user.id, primary_goal=a.get("goal"), experience=a.get("experience"),
+                       environment=a.get("environment"), equipment=a.get("equipment", []),
+                       days_per_week=a.get("days_per_week"), session_minutes=a.get("session_minutes"))
+    return profile_out(p, exists=False)
+
+
+@api.put("/fitness-profile")
+async def put_fitness_profile(body: FitnessProfileIn, user: User = Depends(current_user)):
+    validate_profile(body)
+    data = body.model_dump(exclude={"regenerate_plan"})
+    if body.dob:
+        data["age"] = None
+    if body.environment == "gym":
+        data["equipment"] = []
+    p = FitnessProfile(user_id=user.id, **data)
+    doc = p.to_mongo()
+    await db.fitness_profiles.update_one({"user_id": user.id}, {"$set": doc}, upsert=True)
+    regenerated = False
+    if body.regenerate_plan or not await db.plans.find_one({"user_id": user.id, "active": True}):
+        a = dict(user.assessment or {})
+        a.update({"goal": body.primary_goal, "experience": body.experience, "environment": body.environment,
+                  "equipment": data["equipment"], "days_per_week": body.days_per_week, "session_minutes": body.session_minutes})
+        a.setdefault("limitations", [])
+        a.setdefault("readiness", {})
+        a["safety_flag"] = bool(a.get("safety_flag"))
+        await db.plans.update_many({"user_id": user.id, "active": True}, {"$set": {"active": False}})
+        await db.plans.insert_one(Plan(user_id=user.id, **generate_plan(a)).to_mongo())
+        await db.users.update_one({"_id": ObjectId(user.id)}, {"$set": {"assessment": a, "onboarded": True}})
+        regenerated = True
+    saved = await db.fitness_profiles.find_one({"user_id": user.id})
+    return {"profile": profile_out(FitnessProfile.from_mongo(saved)), "plan_regenerated": regenerated}
+
+
+class IllustrationIn(BaseModel):
+    illustration: str
+
+
+@api.put("/fitness-profile/illustration")
+async def put_illustration(body: IllustrationIn, user: User = Depends(current_user)):
+    if body.illustration not in ILLUSTRATIONS:
+        raise HTTPException(422, "Invalid illustration")
+    res = await db.fitness_profiles.update_one({"user_id": user.id}, {"$set": {"illustration": body.illustration}})
+    if not res.matched_count:
+        raise HTTPException(404, "Create your fitness profile first")
+    return {"illustration": body.illustration}
+
+
+class MeasurementIn(BaseModel):
+    date: str
+    weight_kg: Optional[float] = Field(default=None, ge=25, le=400)
+    waist_cm: Optional[float] = Field(default=None, ge=20, le=300)
+    hip_cm: Optional[float] = Field(default=None, ge=20, le=300)
+    chest_cm: Optional[float] = Field(default=None, ge=20, le=300)
+    arm_cm: Optional[float] = Field(default=None, ge=5, le=150)
+    thigh_cm: Optional[float] = Field(default=None, ge=10, le=200)
+
+
+@api.post("/measurements")
+async def add_measurement(body: MeasurementIn, user: User = Depends(current_user)):
+    try:
+        d = datetime.strptime(body.date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(422, "Date must be a valid date")
+    if d > (now() + timedelta(days=1)).date():
+        raise HTTPException(422, "Date cannot be in the future")
+    if all(getattr(body, k) is None for k in MEASURE_KEYS):
+        raise HTTPException(422, "Enter at least one measurement")
+    m = Measurement(user_id=user.id, **body.model_dump())
+    res = await db.measurements.insert_one(m.to_mongo())
+    if body.weight_kg is not None:
+        latest = await db.measurements.find_one({"user_id": user.id, "weight_kg": {"$ne": None}}, sort=[("date", -1), ("created_at", -1)])
+        if latest and str(latest["_id"]) == str(res.inserted_id):
+            await db.fitness_profiles.update_one({"user_id": user.id}, {"$set": {"weight_kg": body.weight_kg}})
+    return Measurement.from_mongo(await db.measurements.find_one({"_id": res.inserted_id})).public()
+
+
+@api.get("/measurements")
+async def list_measurements(user: User = Depends(current_user)):
+    docs = await db.measurements.find({"user_id": user.id}).sort([("date", 1), ("created_at", 1)]).to_list(1000)
+    return [Measurement.from_mongo(d).public() for d in docs]
+
+
+@api.delete("/measurements/{mid}")
+async def delete_measurement(mid: str, user: User = Depends(current_user)):
+    try:
+        oid = ObjectId(mid)
+    except Exception:
+        raise HTTPException(404, "Measurement not found")
+    res = await db.measurements.delete_one({"_id": oid, "user_id": user.id})
+    if not res.deleted_count:
+        raise HTTPException(404, "Measurement not found")
+    await sync_profile_weight(user.id)
+    return {"deleted": True}
+
+
+async def sync_profile_weight(user_id: str):
+    latest = await db.measurements.find_one({"user_id": user_id, "weight_kg": {"$ne": None}}, sort=[("date", -1), ("created_at", -1)])
+    if latest:
+        await db.fitness_profiles.update_one({"user_id": user_id}, {"$set": {"weight_kg": latest["weight_kg"]}})
+
+
+@api.put("/measurements/{mid}")
+async def update_measurement(mid: str, body: MeasurementIn, user: User = Depends(current_user)):
+    if not ObjectId.is_valid(mid):
+        raise HTTPException(404, "Measurement not found")
+    if all(getattr(body, k) is None for k in MEASURE_KEYS):
+        raise HTTPException(422, "Enter at least one measurement")
+    try:
+        d = datetime.strptime(body.date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(422, "Date must be a valid date")
+    if d > (now() + timedelta(days=1)).date():
+        raise HTTPException(422, "Date cannot be in the future")
+    res = await db.measurements.update_one({"_id": ObjectId(mid), "user_id": user.id}, {"$set": body.model_dump()})
+    if not res.matched_count:
+        raise HTTPException(404, "Measurement not found")
+    await sync_profile_weight(user.id)
+    return Measurement.from_mongo(await db.measurements.find_one({"_id": ObjectId(mid)})).public()
+
+
+# ---------------- Progress photos (private Supabase Storage) ----------------
+PHOTO_ANGLES = {"front", "side", "back"}
+PHOTO_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic"}
+MAX_PHOTO_BYTES = 10 * 1024 * 1024
+
+
+def photo_out(d: dict, urls: dict) -> dict:
+    return {"id": str(d["_id"]), "date": d["date"], "angle": d["angle"], "note": d.get("note", ""),
+            "created_at": d["created_at"], "url": urls.get(d["path"])}
+
+
+@api.post("/progress-photos")
+async def upload_photo(file: UploadFile = File(...), date: str = Form(...), angle: str = Form("front"),
+                       note: str = Form(""), user: User = Depends(current_user)):
+    try:
+        d = datetime.strptime(date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(422, "Date must be a valid date")
+    if d > (now() + timedelta(days=1)).date():
+        raise HTTPException(422, "Date cannot be in the future")
+    if angle not in PHOTO_ANGLES:
+        raise HTTPException(422, "Choose front, side or back")
+    ctype = (file.content_type or "").lower()
+    if ctype not in PHOTO_TYPES:
+        raise HTTPException(415, "Please upload a JPEG, PNG, WebP or HEIC photo")
+    data = await file.read()
+    if not data:
+        raise HTTPException(422, "The photo is empty")
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(413, "Photo is too large (max 10 MB)")
+    path = f"{user.id}/{uuid.uuid4().hex}.{PHOTO_TYPES[ctype]}"
+    try:
+        await supa.upload(path, data, ctype)
+        urls = await supa.sign_urls([path])
+    except supa.Unavailable:
+        raise HTTPException(503, "Photo storage is temporarily unavailable. Please try again.")
+    doc = {"user_id": user.id, "date": date, "angle": angle, "note": note.strip()[:200], "path": path,
+           "content_type": ctype, "size": len(data), "created_at": iso(now())}
+    res = await db.progress_photos.insert_one(doc)
+    return photo_out({**doc, "_id": res.inserted_id}, urls)
+
+
+@api.get("/progress-photos")
+async def list_photos(user: User = Depends(current_user)):
+    docs = await db.progress_photos.find({"user_id": user.id}).sort([("date", -1), ("created_at", -1)]).to_list(500)
+    try:
+        urls = await supa.sign_urls([d["path"] for d in docs])
+    except supa.Unavailable:
+        urls = {}
+    return [photo_out(d, urls) for d in docs]
+
+
+@api.delete("/progress-photos/{pid}")
+async def delete_photo(pid: str, user: User = Depends(current_user)):
+    doc = await db.progress_photos.find_one({"_id": ObjectId(pid), "user_id": user.id}) if ObjectId.is_valid(pid) else None
+    if not doc:
+        raise HTTPException(404, "Photo not found")
+    try:
+        await supa.delete_objects([doc["path"]])
+    except supa.Unavailable:
+        raise HTTPException(503, "Photo storage is temporarily unavailable. Please try again.")
+    await db.progress_photos.delete_one({"_id": doc["_id"]})
+    return {"deleted": True}
+
+
+# ---------------- Supabase admin ----------------
+@api.get("/admin/supabase")
+async def supabase_status(_: User = Depends(admin_user)):
+    out = {k: v for k, v in supa.status.items() if k != "tables"}
+    try:
+        out["supabase_rows"] = await supa.table_counts()
+    except Exception as e:
+        out["supabase_rows"] = None
+        out["last_error"] = out["last_error"] or type(e).__name__
+    out["users_on_supabase_auth"] = await db.users.count_documents({"supabase_user_id": {"$exists": True}})
+    out["users_total"] = await db.users.count_documents({})
+    return out
+
+
+@api.post("/admin/supabase/sync")
+async def supabase_sync_now(_: User = Depends(admin_user)):
+    try:
+        return {"tables": await supa.sync_all(db), "last_sync": supa.status["last_sync"]}
+    except Exception as e:
+        raise HTTPException(503, f"Supabase sync failed: {type(e).__name__}")
+
+
 app.include_router(api)
+app.include_router(nutrition.build_router(db, current_user, admin_user,
+                                          lambda fp: age_from_dob(fp["dob"]) if fp.get("dob") else fp.get("age")))
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
@@ -640,6 +1024,8 @@ async def upsert_user(email, password, name, role):
         doc = await db.users.find_one({"email": email})
     elif not check_pw(password, doc.get("password_hash", "")) or doc.get("role") != role:
         await db.users.update_one({"_id": doc["_id"]}, {"$set": {"password_hash": hash_pw(password), "role": role, "verified": True}})
+        if doc.get("supabase_user_id"):
+            fire(sync_supabase_password(doc, password))
     return doc
 
 
@@ -672,9 +1058,16 @@ async def seed_demo(doc):
 async def startup():
     await db.users.create_index("email", unique=True)
     await db.workouts.create_index([("user_id", 1), ("completed_at", -1)])
+    await db.fitness_profiles.create_index("user_id", unique=True)
+    await db.measurements.create_index([("user_id", 1), ("date", 1)])
     await upsert_user(os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"], "Stefi Simon", "admin")
     demo = await upsert_user(os.environ["DEMO_EMAIL"], os.environ["DEMO_PASSWORD"], "Alex Demo", "user")
     await seed_demo(demo)
+    await nutrition.seed_foods(db)
+    await db.users.create_index("supabase_user_id", unique=True, sparse=True)
+    await db.progress_photos.create_index([("user_id", 1), ("date", -1)])
+    if os.environ.get("SUPABASE_DB_URL"):
+        fire(supa.sync_loop(db))
 
 
 @app.on_event("shutdown")
