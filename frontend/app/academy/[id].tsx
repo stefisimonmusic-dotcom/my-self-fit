@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Button, Card, ErrorState, Header, Icon, Loading, useToast } from "@/src/components/ui";
+import { UpgradeCard } from "@/src/components/ProGate";
 import { font, makeStyles, spacing, useTheme } from "@/src/theme";
 
 export default function Lesson() {
@@ -38,6 +39,10 @@ export default function Lesson() {
       <Header title={l?.category ?? "Lesson"} subtitle={l ? `${l.minutes} min read` : undefined} />
       {isLoading ? (
         <Loading />
+      ) : (error as any)?.status === 402 ? (
+        <View style={s.content}>
+          <UpgradeCard testID="lesson-upgrade" title="This lesson is part of SELF Pro" message="Upgrade to unlock the full SELF Academy library. The first lesson of every topic stays free." />
+        </View>
       ) : error || !l ? (
         <ErrorState message="Unable to load this lesson" onRetry={refetch} />
       ) : (

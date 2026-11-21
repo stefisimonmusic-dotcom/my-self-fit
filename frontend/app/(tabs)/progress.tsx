@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFitnessProfile, useMeasurements } from "@/src/body";
 import { BodyProgressChart } from "@/src/components/BodyProgress";
 import { Button, Card, ErrorState, Icon, Loading } from "@/src/components/ui";
+import { UpgradeCard } from "@/src/components/ProGate";
 import { formatDuration, useProgress } from "@/src/hooks";
 import { usesNativeTabs } from "@/src/navigation";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
@@ -114,6 +115,10 @@ export default function ProgressTab() {
 
         <BodyProgressSection />
 
+        {data.locked ? (
+          <UpgradeCard testID="progress-upgrade" title="Unlock progress insights" message="See your consistency heatmap, weekly sessions and training volume, and your best lifts with SELF Pro." />
+        ) : (
+          <>
         <Card>
           <Text style={s.cardTitle}>Consistency · last 4 weeks</Text>
           <View style={s.heat} testID="progress-heatmap">
@@ -153,6 +158,8 @@ export default function ProgressTab() {
             ))}
           </Card>
         ) : null}
+          </>
+        )}
 
         <Card testID="progress-recent-workouts">
           <Text style={s.cardTitle}>Recent sessions</Text>

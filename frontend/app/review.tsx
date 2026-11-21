@@ -6,10 +6,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { Button, Card, Field, Header, Icon, Scale, useToast } from "@/src/components/ui";
+import { ProGate } from "@/src/components/ProGate";
 import { usePlan } from "@/src/hooks";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
-export default function Review() {
+export default function ReviewScreen() {
+  return (
+    <ProGate header="Weekly review" title="Weekly reviews are part of SELF Pro" message="Reflect on your week, rate energy, sleep and stress, and get a coaching insight for next week.">
+      <Review />
+    </ProGate>
+  );
+}
+
+function Review() {
   const s = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();

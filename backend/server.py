@@ -24,6 +24,7 @@ from planner import generate_plan  # noqa: E402
 import emails  # noqa: E402
 import nutrition  # noqa: E402
 import supa  # noqa: E402
+import billing  # noqa: E402
 from fastapi import File, Form, UploadFile  # noqa: E402
 import uuid  # noqa: E402
 
@@ -113,6 +114,7 @@ class Plan(BaseDocument):
     safety_flag: bool = False
     why: str
     days: List[dict]
+    tier: str = "pro"
     active: bool = True
     created_at: str = Field(default_factory=lambda: iso(now()))
 
@@ -205,6 +207,22 @@ async def admin_user(user: User = Depends(current_user)) -> User:
 
 def fire(coro):
     asyncio.create_task(coro)
+
+
+billing_router, pro_user, is_pro, billing_startup = billing.build_router(db, current_user, admin_user)
+
+
+def starter_assessment(a: dict) -> dict:
+    """SELF Starter gets a basic 3-day general plan that still respects equipment and safety answers."""
+    return {**a, "days_per_week": 3, "goal": "general", "session_minutes": min(int(a.get("session_minutes", 45)), 45)}
+
+
+def plan_for(a: dict, pro: bool) -> dict:
+    data = generate_plan(a if pro else starter_assessment(a))
+    if not pro:
+        data["name"] = "SELF Starter 3-Day Plan"
+        data["why"] = "A simple full-body plan to build the habit. Upgrade to SELF Pro for a plan personalised to your goal, schedule and equipment."
+    return {**data, "tier": "pro" if pro else "starter"}
 
 
 async def send_verification(user_doc: dict):
@@ -388,7 +406,7 @@ async def onboarding(body: AssessmentIn, user: User = Depends(current_user)):
     a["safety_flag"] = any(bool(v) for v in body.readiness.values())
     if a["safety_flag"] and not body.safety_acknowledged:
         raise HTTPException(400, "Please acknowledge the safety notice to continue")
-    plan_data = generate_plan(a)
+    plan_data = plan_for(a, await is_pro(user))
     await db.plans.update_many({"user_id": user.id, "active": True}, {"$set": {"active": False}})
     plan = Plan(user_id=user.id, **plan_data)
     res = await db.plans.insert_one(plan.to_mongo())
@@ -411,9 +429,22 @@ async def active_plan(user_id: str) -> Optional[dict]:
     return Plan.from_mongo(doc).public() if doc else None
 
 
+async def tier_plan(user: User) -> Optional[dict]:
+    """Return the active plan for the user's membership. When membership changes, a matching plan is
+    generated from their saved assessment; earlier plans and all workout history are kept."""
+    plan = await active_plan(user.id)
+    assessment = (await db.users.find_one({"_id": ObjectId(user.id)}, {"assessment": 1}) or {}).get("assessment")
+    want = "pro" if await is_pro(user) else "starter"
+    if plan and plan.get("tier", "pro") != want and assessment:
+        await db.plans.update_many({"user_id": user.id, "active": True}, {"$set": {"active": False}})
+        res = await db.plans.insert_one(Plan(user_id=user.id, **plan_for(assessment, want == "pro")).to_mongo())
+        plan = Plan.from_mongo(await db.plans.find_one({"_id": res.inserted_id})).public()
+    return plan
+
+
 @api.get("/plan/current")
 async def plan_current(user: User = Depends(current_user)):
-    plan = await active_plan(user.id)
+    plan = await tier_plan(user)
     if not plan:
         raise HTTPException(404, "No plan yet")
     ws = week_start(now())
@@ -535,10 +566,12 @@ async def progress(user: User = Depends(current_user)):
                     best[e["exercise_id"]] = {"exercise_id": e["exercise_id"], "name": e["name"], "weight": s["weight"], "reps": s["reps"]}
     bests = sorted([b for b in best.values() if b["weight"] > 0], key=lambda b: -b["weight"])[:6]
     recent = [Workout.from_mongo(d).public() for d in reversed(docs[-5:])]
-    return {"total_workouts": len(docs), "total_volume": round(sum(d.get("volume", 0) for d in docs), 1),
+    base = {"total_workouts": len(docs), "total_volume": round(sum(d.get("volume", 0) for d in docs), 1),
             "total_sets": sum(d.get("total_sets", 0) for d in docs), "weekly_streak": streak,
-            "this_week": weeks[-1]["workouts"], "planned_per_week": planned, "weeks": weeks,
-            "heatmap": heat, "best_lifts": bests, "recent": recent}
+            "this_week": weeks[-1]["workouts"], "planned_per_week": planned, "recent": recent}
+    if not await is_pro(user):  # insights & analytics are SELF Pro
+        return {**base, "locked": True, "weeks": [], "heatmap": [], "best_lifts": []}
+    return {**base, "locked": False, "weeks": weeks, "heatmap": heat, "best_lifts": bests}
 
 
 # ---------------- Weekly review ----------------
@@ -569,7 +602,7 @@ def build_insight(done, planned, r: ReviewIn):
 
 
 @api.post("/reviews")
-async def create_review(body: ReviewIn, user: User = Depends(current_user)):
+async def create_review(body: ReviewIn, user: User = Depends(pro_user)):
     ws = week_start(now())
     plan = await active_plan(user.id)
     planned = plan["days_per_week"] if plan else 0
@@ -587,7 +620,7 @@ async def create_review(body: ReviewIn, user: User = Depends(current_user)):
 
 
 @api.get("/reviews")
-async def list_reviews(user: User = Depends(current_user)):
+async def list_reviews(user: User = Depends(pro_user)):
     docs = await db.reviews.find({"user_id": user.id}).sort("week_start", -1).to_list(52)
     return [Review.from_mongo(d).public() for d in docs]
 
@@ -595,21 +628,29 @@ async def list_reviews(user: User = Depends(current_user)):
 # ---------------- Academy ----------------
 @api.get("/lessons")
 async def lessons(user: User = Depends(current_user)):
-    return [{**{k: v for k, v in l.items() if k != "body"}, "completed": l["id"] in user.lessons_completed} for l in LESSONS]
+    pro = await is_pro(user)
+    return [{**{k: v for k, v in l.items() if k != "body"}, "completed": l["id"] in user.lessons_completed,
+             "locked": not pro and l["id"] not in billing.FREE_LESSONS} for l in LESSONS]
+
+
+async def lesson_access(lid: str, user: User) -> dict:
+    l = LESSON_BY_ID.get(lid)
+    if not l:
+        raise HTTPException(404, "Lesson not found")
+    if lid not in billing.FREE_LESSONS and not await is_pro(user):
+        raise HTTPException(402, "This lesson is part of SELF Pro. Upgrade to unlock the full Academy.")
+    return l
 
 
 @api.get("/lessons/{lid}")
 async def lesson(lid: str, user: User = Depends(current_user)):
-    l = LESSON_BY_ID.get(lid)
-    if not l:
-        raise HTTPException(404, "Lesson not found")
+    l = await lesson_access(lid, user)
     return {**l, "completed": lid in user.lessons_completed}
 
 
 @api.post("/lessons/{lid}/complete")
 async def complete_lesson(lid: str, user: User = Depends(current_user)):
-    if lid not in LESSON_BY_ID:
-        raise HTTPException(404, "Lesson not found")
+    await lesson_access(lid, user)
     await db.users.update_one({"_id": ObjectId(user.id)}, {"$addToSet": {"lessons_completed": lid}})
     return {"completed": True}
 
@@ -1010,7 +1051,8 @@ async def supabase_sync_now(_: User = Depends(admin_user)):
 
 
 app.include_router(api)
-app.include_router(nutrition.build_router(db, current_user, admin_user,
+app.include_router(billing_router)
+app.include_router(nutrition.build_router(db, pro_user, admin_user,
                                           lambda fp: age_from_dob(fp["dob"]) if fp.get("dob") else fp.get("age")))
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -1066,6 +1108,7 @@ async def startup():
     await nutrition.seed_foods(db)
     await db.users.create_index("supabase_user_id", unique=True, sparse=True)
     await db.progress_photos.create_index([("user_id", 1), ("date", -1)])
+    await billing_startup()
     if os.environ.get("SUPABASE_DB_URL"):
         fire(supa.sync_loop(db))
 

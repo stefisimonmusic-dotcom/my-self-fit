@@ -44,3 +44,12 @@ Premium beginner-friendly fitness coaching app ("A little guidance. A lot of gro
 - Progress photos: POST/GET/DELETE /api/progress-photos, signed URLs 1h; UI card in Body Profile (camera + upload, angle chips, viewer, delete).
 - MongoDB remains the live store the app reads from.
 - Verified (fork 2): all 14 collections match Mongo row-for-row and field-for-field; RLS on 16/16 tables tested with a real user session; cross-device persistence verified; 19 leftover test logins removed from Supabase Auth. 3 real users (stefisimonmusic@, hitesh.rawat@, projectselfinfor@) not yet linked to Supabase Auth - they link on next login.
+
+## SELF Pro membership + Razorpay (Iterations 6-7)
+- backend/billing.py: Starter/Pro entitlements (subscription via Razorpay API status, complimentary grants, admin role). PRO statuses: authenticated/active/pending; cancelled keeps Pro until current_end; halted/expired/completed -> Starter.
+- Endpoints: /api/billing/plans|me|subscribe|verify|cancel, /api/razorpay/webhook (HMAC, event-id idempotency), admin: /api/admin/billing/summary|users|grant|revoke-grants/{id}|audit|config.
+- Gating: nutrition router + reviews use pro_user (402); lessons: first of each category free (FREE_LESSONS); /progress locked analytics; Starter plan = 3-day general plan (tier field on plans, regenerated on tier change).
+- Launch grant: 5 pre-existing users got 30-day complimentary Pro (migration launch_pro_grant_v1, audited).
+- Keys: env RAZORPAY_KEY_ID/SECRET (live, needs PAYMENTS_LIVE_APPROVED=true) or RAZORPAY_TEST_KEY_ID/SECRET, or admin in-app Payment settings (test keys only, validated, Fernet-encrypted in app_settings). Test plans auto-created in Razorpay test mode by name; live requires RAZORPAY_PLAN_MONTHLY_ID/ANNUAL_ID (never created).
+- Frontend: app/membership.tsx, src/membership.ts, ProGate/UpgradeCard, nutrition/_layout gate, AdminMembers + PaymentSettings.
+- BLOCKER: no Razorpay test keys saved yet (Emergent key card would not submit). Real checkout untested.

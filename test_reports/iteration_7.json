@@ -1,0 +1,43 @@
+{
+  "summary": "Iteration 7: tested the admin Payment settings card (Razorpay TEST keys) and the iteration-6 fixes. Backend: 25/25 pass (17 new tests in test_payment_settings.py plus 7 in test_billing_flow.py, run with -n 0, and 1 new signed non-JSON webhook test). test_membership_gating.py also passes 26/26. GET /admin/billing/config returns 200 for admin and 403 for demo, with the right fields and no secret. Every rejection path behaves: live key 422, non-test prefix 422, ID without secret 422, secret without ID 422, oversize ID 422. Fake rzp_test_ keys are checked against the real Razorpay API and return 422 'Razorpay rejected these keys'; demo gets 403. Nothing was saved: app_settings is empty, there is no update_payment_settings audit entry, and checkout_available is still false. Iteration-6 fixes all pass: revoke-grants returns 404 for an unknown ObjectId and for an invalid id; the webhook returns 400 for a bad signature and for a non-JSON body (both unsigned and validly signed); subscribe returns 503. Frontend at 390x844: the card renders with all testIDs, the secret fields are masked (type=password) and Save is disabled when empty. Live and wrong-key errors show the right toasts and the webhook URL is shown. The locked lesson deep link shows the upgrade card in about 0.35s. Revoke grant shows a confirmation; Cancel does nothing and OK revokes. Demo sees Complimentary Pro and 'Payments are not set up yet.' A Starter user hits the nutrition gate. One remaining fix from iteration 6 does not work: aria-checked is still not rendered on the plan radios.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/billing/config", "issue": "env_locked is only checked in the UI. The server still accepts and stores keys when RAZORPAY_KEY_ID or RAZORPAY_TEST_KEY_ID is set in the environment. Those keys are never used, because environment keys win. Return 409 when env_locked."},
+      {"endpoint": "GET /api/billing/plans (and every caller of key_secret / webhook_secret)", "issue": "The Fernet key is derived from JWT_SECRET. If JWT_SECRET is rotated, _dec() raises cryptography InvalidToken, so /billing/plans, /admin/billing/config and the webhook all return 500. Catch InvalidToken in _dec and treat it as unconfigured, and log a warning."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Membership plan radios", "issue": "aria-checked is still not rendered. The DOM has only role=radio and tabindex. react-native-web 0.21.4 does not map accessibilityState={{checked}}. Use aria-checked={on} (RN 0.88 supports aria-* props on native too). Reference: /app/frontend/app/membership.tsx:135", "testID": "membership-plan-monthly / membership-plan-annual", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin dashboard (390px)", "issues": ["The tab pills (Overview/Members/Users/Feedback) are still clipped at the top under the header border (carried over from iteration 6).", "The 'Check & save test keys' button (small Button) is 40px tall, below the 44px minimum touch target."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_payment_settings.py", "/app/backend/tests/test_webhook_nonjson.py", "/app/backend/tests/test_billing_flow.py", "/app/backend/tests/test_membership_gating.py", "/app/test_reports/pytest/pytest_iteration7.xml"],
+  "action_items": [
+    "LOW: membership.tsx:135 - replace accessibilityState={{ checked: on }} with aria-checked={on} so the radio state reaches web and native.",
+    "LOW: billing.py save_config - return 409 when RAZORPAY_KEY_ID or RAZORPAY_TEST_KEY_ID is set in the environment (env_locked).",
+    "LOW: billing.py _dec - catch cryptography.fernet.InvalidToken (e.g. after JWT_SECRET rotation) and return '', so billing endpoints don't return 500.",
+    "LOW: Fix the clipped admin tab pills. Make the small Button at least 44px tall."
+  ],
+  "critical_code_review_comments": [
+    "The secret is never returned: config_out exposes only key_id_hint (first 9 + last 4 chars), has_secret and has_webhook_secret. secret_enc and webhook_enc are not in any response.",
+    "The live key check runs before any network call or DB write. Failed validations raise before replace_one, so nothing is written on any error path.",
+    "_stored is a module-level cache loaded at startup. That is fine with uvicorn --workers 1. With several workers in production, a save in one worker leaves the others stale until restart; consider re-reading app_settings or a short TTL.",
+    "Keys are validated with GET /v1/plans?count=1, which proves the keys authenticate but not that Subscriptions is enabled on the account. That is acceptable, since plan_id() surfaces a 502 at checkout.",
+    "A webhook-only save works even with no keys stored (key_id ''). This is harmless.",
+    "The query-client retry fix works: 4xx responses are not retried and the locked lesson renders in about 0.35s.",
+    "No deprecated Expo packages found."
+  ],
+  "updated_files": ["/app/backend/tests/test_payment_settings.py (new)", "/app/backend/tests/test_webhook_nonjson.py (new)"],
+  "success_rate": {"backend": "100% (25/25 + 1/1 signed non-JSON webhook + 26/26 gating regression)", "frontend": "~95% (all requested flows pass; plan radio aria-checked still missing)"},
+  "seed_data_creation": "Created 2 TEST users: test_ui_ae47bcdb@example.com, plus test_member_* from the gating suite. Granted one TEST grant to test_ui and revoked it via the UI. All of it was deleted by exact email with cleanup_membership_test_users.py, together with their plans, workouts, grants and audit entries. Nothing was written to app_settings (still empty). 5 users and 5 active grants remain. Real data was not changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Export EXPO_PUBLIC_BACKEND_URL (from frontend/.env) and run with -n 0. A successful key save can't be tested without real rzp_test_ keys; don't save fake or webhook-only settings, because that writes to db.app_settings. Revoke-confirmation testing: grant a TEST user via the API first, then dismiss or accept the window.confirm dialog.",
+  "rca_of_issue": "aria-checked missing: react-native-web 0.21 dropped mapping of the accessibilityState prop and only honours the aria-* props, so the iteration-6 change to accessibilityState.checked has no effect on web."
+}

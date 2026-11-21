@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Button, Card, Chip, ErrorState, Header, HScroll, Loading, Tag } from "@/src/components/ui";
+import { AdminMembers } from "@/src/components/AdminMembers";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
 export default function Admin() {
@@ -15,7 +16,7 @@ export default function Admin() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const router = useRouter();
-  const [tab, setTab] = useState<"overview" | "users" | "feedback" | "foods">("overview");
+  const [tab, setTab] = useState<"overview" | "members" | "users" | "feedback" | "foods">("overview");
   const stats = useQuery({ queryKey: ["admin", "stats"], queryFn: () => api<any>("/admin/stats"), enabled: user?.role === "admin" });
   const users = useQuery({ queryKey: ["admin", "users"], queryFn: () => api<any[]>("/admin/users"), enabled: user?.role === "admin" });
   const foods = useQuery({ queryKey: ["admin-foods"], queryFn: () => api<any[]>("/admin/foods"), enabled: user?.role === "admin" });
@@ -36,7 +37,7 @@ export default function Admin() {
     <View style={s.root}>
       <Header title="Admin dashboard" subtitle="Founding Beta overview" />
       <HScroll>
-        {(["overview", "users", "feedback", "foods"] as const).map((t) => (
+        {(["overview", "members", "users", "feedback", "foods"] as const).map((t) => (
           <Chip key={t} label={t[0].toUpperCase() + t.slice(1)} selected={tab === t} onPress={() => setTab(t)} testID={`admin-tab-${t}`} />
         ))}
       </HScroll>
@@ -68,6 +69,7 @@ export default function Admin() {
               ))}
             </View>
           ) : null}
+          {tab === "members" ? <AdminMembers /> : null}
           {tab === "users"
             ? users.data?.map((u) => (
                 <Card key={u.id} style={s.item} testID={`admin-user-${u.id}`}>

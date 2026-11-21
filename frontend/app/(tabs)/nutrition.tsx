@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
 import { Button, Card, ErrorState, Icon, IconName, Loading, useToast } from "@/src/components/ui";
+import { ProGate } from "@/src/components/ProGate";
 import { usesNativeTabs } from "@/src/navigation";
 import { Entry, MEAL_LABEL, MEALS, shiftDay, isoDay, useDiary } from "@/src/nutrition";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
@@ -25,6 +26,14 @@ function Bar({ label, value, target, unit, testID, color }: { label: string; val
 }
 
 export default function Nutrition() {
+  return (
+    <ProGate header="Nutrition" back={false} title="Nutrition is part of SELF Pro" message="Get personalised calorie and macro targets, a food diary, water tracking, recipes, meal plans and nutrition analytics.">
+      <NutritionDiary />
+    </ProGate>
+  );
+}
+
+function NutritionDiary() {
   const s = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();

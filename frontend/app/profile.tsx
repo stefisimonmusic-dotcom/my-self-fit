@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/src/auth";
 import { Card, Header, ListRow, Tag } from "@/src/components/ui";
+import { useMembership } from "@/src/membership";
 import { font, makeStyles, radius, spacing } from "@/src/theme";
 
 export default function Profile() {
@@ -11,6 +12,7 @@ export default function Profile() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, signOut } = useAuth();
+  const membership = useMembership();
 
   return (
     <View style={s.root}>
@@ -25,6 +27,7 @@ export default function Profile() {
             <Text style={s.email} testID="profile-email">{user?.email}</Text>
             <View style={s.tags}>
               <Tag label="Founding Beta" tone="peach" />
+              <Tag label={membership.data?.is_pro ? "SELF Pro" : "SELF Starter"} tone={membership.data?.is_pro ? "sage" : "neutral"} />
               {user?.verified ? <Tag label="Verified" /> : <Tag label="Unverified" tone="neutral" />}
               {user?.role === "admin" ? <Tag label="Admin" /> : null}
             </View>
@@ -43,6 +46,7 @@ export default function Profile() {
 
         <Text style={s.group}>ACCOUNT</Text>
         <Card style={s.list}>
+          <ListRow icon="sparkles-outline" label="Membership" sub={membership.data?.is_pro ? "SELF Pro · manage your plan" : "SELF Starter · upgrade to SELF Pro"} onPress={() => router.push("/membership")} testID="profile-membership-row" />
           {!user?.verified ? <ListRow icon="mail-unread-outline" label="Verify email" onPress={() => router.push("/verify")} testID="profile-verify-row" /> : null}
           <ListRow icon="notifications-outline" label="Notifications & settings" onPress={() => router.push("/settings")} testID="profile-settings-row" />
           <ListRow icon="chatbubble-ellipses-outline" label="Send beta feedback" onPress={() => router.push("/feedback")} testID="profile-feedback-row" />

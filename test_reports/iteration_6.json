@@ -1,0 +1,43 @@
+{
+  "summary": "Tested SELF Starter / SELF Pro membership end to end. Backend: 26/26 new tests pass in test_membership_gating.py, plus 7/7 in the existing test_billing_flow.py. Covered: a new user is Starter; nutrition and reviews return 402; 6 lessons are locked; the bmr-tdee lesson returns 402 and how-to-start returns 200; progress hides weeks/heatmap/best_lifts; onboarding gives the 3-day Starter plan; workouts can still be logged. Demo and admin have 30 days of complimentary Pro. Plans report 'unconfigured', subscribe returns 503 and no secrets are exposed. Admin summary/users/audit return 200 for admin and 403 for demo. Grant and revoke work, write audit entries and switch the plan between Pro and Starter. Webhook calls with no or a bad signature return 400. Frontend at 390x844: every requested gate, the membership screen, the Complimentary view for demo, profile tags, the admin Members tab (grant and revoke) and the regression flows (register, login, workout logging, body profile) work. No red screens or page errors. Only minor issues found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/billing/revoke-grants/{user_id}", "issue": "Returns 200 {revoked:0} for a user that does not exist (e.g. 'not-a-user') and still writes an audit entry. It should return 404 for an unknown or invalid user_id, as grant does."},
+      {"endpoint": "POST /api/razorpay/webhook", "issue": "If the signature is valid but the body is not JSON, json.loads raises an error and the server returns 500. It should return 400."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Locked lesson deep link (/academy/bmr-tdee)", "issue": "Opening the URL directly as a Starter user shows a spinner for about 7 seconds before the 'lesson-upgrade' card appears. Cause: QueryClient in src/query-client.ts uses the default retry (3 attempts with backoff), so the 402 is retried. Fix: new QueryClient({defaultOptions:{queries:{retry:(n,e)=>!(e?.status>=400&&e?.status<500)&&n<2}}}).", "testID": "lesson-upgrade", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin dashboard (390px)", "issues": ["The tab pills (Overview/Members/Users/Feedback) are cut off at the top under the header border; give the horizontal tab ScrollView more top padding or a fixed height.", "'Revoke grant' acts at once with no confirmation, unlike other destructive actions."]},
+      {"screen": "Membership", "issues": ["The plan radio Pressables have accessibilityRole='radio' but no aria-checked is rendered on web (accessibilityState.selected maps to aria-selected); use accessibilityState={{checked:on}} for proper screen-reader state."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_membership_gating.py", "/app/backend/tests/test_billing_flow.py", "/app/backend/tests/make_starter_user.py", "/app/backend/tests/cleanup_membership_test_users.py", "/app/test_reports/pytest/pytest_iteration6.xml"],
+  "action_items": [
+    "LOW: Stop retrying 4xx errors (402/403/404) in the react-query QueryClient (src/query-client.ts) so Pro gates show at once.",
+    "LOW: revoke-grants should return 404 for an unknown user and not write an audit entry.",
+    "LOW: Webhook should return 400, not 500, when the body is not JSON.",
+    "LOW: Fix the clipped admin tab pills; add a confirmation before Revoke grant.",
+    "LOW (native): membership.tsx line 61 opens `${EXPO_PUBLIC_BACKEND_URL}/membership` as the web app URL. This only works because the backend and frontend share a host in preview. Consider a dedicated EXPO_PUBLIC_WEB_URL."
+  ],
+  "critical_code_review_comments": [
+    "server.py is 1118 lines (over 700); split the routers (auth, workouts, academy, admin, fitness-profile) into modules.",
+    "admin/billing/users runs compute() for each user (3-4 queries per user), an N+1 pattern; fine for 5 users but should be aggregated as users grow.",
+    "Server-side gating is solid: the nutrition router is built with pro_user as its auth dependency, reviews and lessons are checked on the server, and the plan tier re-syncs on GET /plan/current when membership changes (checked grant -> 5-day Pro plan -> revoke -> 3-day Starter).",
+    "When keys are missing, /billing/plans returns key_id null and no secrets; the subscribe 503 message is 'Payments are not set up yet.'",
+    "No deprecated Expo packages (expo-av / barcode-scanner / background-fetch) found."
+  ],
+  "updated_files": ["/app/backend/tests/test_membership_gating.py (new)", "/app/backend/tests/make_starter_user.py (new helper)", "/app/backend/tests/cleanup_membership_test_users.py (new helper)"],
+  "success_rate": {"backend": "100% (26/26 + 7/7 billing flow)", "frontend": "100% of requested flows pass; 1 minor UX delay"},
+  "seed_data_creation": "Created 6 TEST users (test_member_*, test_ui_*, test_reg_*@example.com), all deleted from Mongo by exact email together with their plans, workouts, pro_grants and grant/revoke audit entries targeting them. Only the 5 original users and their 5 launch grants remain. Their Supabase Auth accounts may still exist, since there is no delete helper.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `pytest tests/test_membership_gating.py -n 0` (pytest.ini enables xdist; with -n auto, each worker creates its own starter fixture and the order breaks). Export EXPO_PUBLIC_BACKEND_URL first. Clean up with `python tests/cleanup_membership_test_users.py` (it reads /tmp/membership_test_users.txt). Real Razorpay checkout cannot be tested until rzp_test_ keys are added.",
+  "rca_of_issue": "Locked lesson delay: the 402 ApiError is retried by TanStack Query's default retry:3, so isLoading stays true for about 7 seconds before error.status===402 renders the upgrade card."
+}

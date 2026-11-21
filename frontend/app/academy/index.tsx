@@ -33,13 +33,15 @@ export default function Academy() {
           <Text style={s.intro}>Short, honest lessons to help you understand the why — so one day you won&apos;t need a coach.</Text>
           {data.map((l, i) => (
             <Animated.View key={l.id} entering={FadeInDown.delay(i * 60)}>
-              <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.9 }]} onPress={() => router.push(`/academy/${l.id}`)} testID={`academy-lesson-${l.id}`}>
+              <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.9 }]} onPress={() => router.push(l.locked ? "/membership" : `/academy/${l.id}`)} testID={`academy-lesson-${l.id}`}>
                 <Image source={{ uri: COVERS[i % COVERS.length] }} style={s.fill} contentFit="cover" transition={300} />
                 <LinearGradient colors={[colors.scrimStart, colors.scrimEnd]} locations={[0, 0.8]} style={s.fill} />
                 <View style={s.cardBody}>
                   <View style={s.metaRow}>
                     <Text style={s.cat}>{l.category.toUpperCase()} · {l.minutes} MIN</Text>
-                    {l.completed ? <Icon name="checkmark-circle" size={20} color={colors.brandPrimary} /> : null}
+                    {l.completed ? <Icon name="checkmark-circle" size={20} color={colors.brandPrimary} /> : l.locked ? (
+                      <View style={s.lock} testID={`academy-locked-${l.id}`}><Icon name="lock-closed" size={12} color={colors.onBrandPrimary} /><Text style={s.lockText}>PRO</Text></View>
+                    ) : null}
                   </View>
                   <Text style={s.title}>{l.title}</Text>
                   <Text style={s.summary}>{l.summary}</Text>
@@ -62,6 +64,8 @@ const useStyles = makeStyles((c) => ({
   cardBody: { padding: spacing.lg, gap: 4 },
   metaRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   cat: { color: c.brandPrimary, fontSize: 11, letterSpacing: 1.5 },
+  lock: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: c.brandPrimary, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  lockText: { color: c.onBrandPrimary, fontSize: 10, letterSpacing: 1, fontWeight: "600" },
   title: { color: c.onSurface, fontSize: font.xl, fontWeight: "500" },
   summary: { color: c.onSurface, opacity: 0.8, fontSize: font.base },
 }));
