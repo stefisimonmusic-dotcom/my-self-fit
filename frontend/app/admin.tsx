@@ -11,6 +11,7 @@ import { AdminAudit, AdminMembers, MembershipStats } from "@/src/components/Admi
 import { AdminBeta } from "@/src/components/AdminBeta";
 import { AdminPayments } from "@/src/components/AdminPayments";
 import { PaymentSettings } from "@/src/components/PaymentSettings";
+import { FounderAccount } from "@/src/components/FounderAccount";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
 const TABS = ["overview", "members", "payments", "settings", "beta", "audit", "users", "feedback", "foods"] as const;
@@ -78,6 +79,7 @@ export default function Admin() {
           {tab === "overview" ? <MembershipStats /> : null}
           {tab === "members" ? <AdminMembers /> : null}
           {tab === "payments" ? <AdminPayments /> : null}
+          {tab === "settings" ? <FounderAccount /> : null}
           {tab === "settings" ? <PaymentSettings /> : null}
           {tab === "beta" ? <AdminBeta /> : null}
           {tab === "audit" ? <AdminAudit /> : null}

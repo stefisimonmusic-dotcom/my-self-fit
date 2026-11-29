@@ -282,6 +282,12 @@ def build_router(db, current_user, admin_user) -> tuple:
             await db.payments.update_one({"_id": pay["_id"]}, {"$set": {
                 "refunded_amount": total, "status": "refunded" if total >= pay["amount"] else "partially_refunded"}})
 
+    async def is_founder(user) -> bool:
+        f = await db.app_settings.find_one({"_id": "founder"})
+        if f:
+            return f["user_id"] == user.id
+        return user.email.lower() == os.environ.get("ADMIN_EMAIL", "").strip().lower()
+
     async def audit(action: str, admin, target: Optional[str], details: dict):
         await db.billing_audit.insert_one({"action": action, "admin_id": admin.id if admin else "system",
                                            "admin_email": admin.email if admin else "system", "target_user_id": target,
@@ -624,7 +630,7 @@ def build_router(db, current_user, admin_user) -> tuple:
     @r.post("/admin/billing/live")
     async def set_live(body: LiveIn, admin=Depends(admin_user)):
         """Founder-only switch. Live checkout turns on only after live keys, live plans and a passed test flow."""
-        if admin.email.lower() != os.environ.get("ADMIN_EMAIL", "").strip().lower():
+        if not await is_founder(admin):
             raise HTTPException(403, "Only the founder account can change live payments.")
         await refresh_settings()
         if body.enabled == bool(_switch.get("live_enabled")):
@@ -681,4 +687,4 @@ def build_router(db, current_user, admin_user) -> tuple:
             await db.migrations.insert_one({"_id": "launch_pro_grant_v1", "at": iso(now), "users": len(users_)})
             await audit("launch_grant", None, None, {"users": [u["email"] for u in users_], "days": LAUNCH_GRANT_DAYS})
 
-    return r, pro_user, is_pro, startup
+    return r, pro_user, is_pro, startup, is_founder, audit

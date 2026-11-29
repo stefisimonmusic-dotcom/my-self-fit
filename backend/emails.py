@@ -143,6 +143,14 @@ def tpl_verify(name: str, code: str):
         "<p>The code expires in 24 hours.</p>"))
 
 
+def tpl_email_change(name: str, code: str):
+    return ("Confirm your new Project SELF founder email", _wrap(
+        "Confirm your new email",
+        f"<p>Hi {escape(name)}, you asked to move the Project SELF founder admin account to this address.</p>"
+        f'<p style="font-size:32px;letter-spacing:8px;color:#A8D36B">{escape(code)}</p>'
+        "<p>Enter this code in Admin → Settings within 15 minutes. If this wasn't you, ignore this email.</p>"))
+
+
 def tpl_reset(name: str, code: str):
     return ("Your Project SELF password reset code", _wrap(
         "Reset your password",

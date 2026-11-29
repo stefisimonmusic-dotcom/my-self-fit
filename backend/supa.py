@@ -250,6 +250,12 @@ async def set_password(auth_id: str, password: str) -> bool:
     return r.status_code == 200
 
 
+async def update_login(auth_id: str, email: str, password: str) -> bool:
+    r = await _req("PUT", f"/auth/v1/admin/users/{auth_id}", headers=_h({"Content-Type": "application/json"}),
+                   json={"email": email, "password": password, "email_confirm": True})
+    return r.status_code == 200
+
+
 # ---------------- Storage ----------------
 async def upload(path: str, data: bytes, content_type: str):
     r = await _req("POST", f"/storage/v1/object/{PHOTO_BUCKET}/{path}",

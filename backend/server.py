@@ -7,6 +7,8 @@ import os
 import logging
 import asyncio
 import hashlib
+import hmac
+import re
 import secrets
 from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr, BeforeValidator, ConfigDict
@@ -210,7 +212,7 @@ def fire(coro):
     asyncio.create_task(coro)
 
 
-billing_router, pro_user, is_pro, billing_startup = billing.build_router(db, current_user, admin_user)
+billing_router, pro_user, is_pro, billing_startup, is_founder, billing_audit = billing.build_router(db, current_user, admin_user)
 beta_router, beta_check_signup, beta_on_registered, beta_startup = beta.build_router(db, admin_user)
 
 
@@ -1054,6 +1056,90 @@ async def supabase_sync_now(_: User = Depends(admin_user)):
         raise HTTPException(503, f"Supabase sync failed: {type(e).__name__}")
 
 
+# ---------------- Founder account (verified email change) ----------------
+class FounderEmailStart(BaseModel):
+    new_email: EmailStr
+    current_password: str = Field(min_length=1, max_length=128)
+
+
+class FounderEmailConfirm(BaseModel):
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
+@api.get("/admin/founder")
+async def founder_info(admin: User = Depends(admin_user)):
+    f = await db.app_settings.find_one({"_id": "founder"})
+    doc = await db.users.find_one({"_id": ObjectId(admin.id)}, {"email_change": 1})
+    pending = (doc or {}).get("email_change")
+    return {"is_founder": await is_founder(admin), "email": admin.email, "moved": bool(f), "moved_at": f and f.get("at"),
+            "pending_email": pending["new_email"] if pending and pending["expires"] > iso(now()) else None}
+
+
+@api.post("/admin/founder/email/start")
+async def founder_email_start(body: FounderEmailStart, admin: User = Depends(admin_user)):
+    if not await is_founder(admin):
+        raise HTTPException(403, "Only the founder account can do this.")
+    doc = await db.users.find_one({"_id": ObjectId(admin.id)})
+    if not await verify_login(doc, body.current_password):
+        raise HTTPException(401, "Current password is incorrect")
+    new_email = str(body.new_email).lower().strip()
+    if new_email == doc["email"]:
+        raise HTTPException(422, "That's already the founder email.")
+    if await db.users.find_one({"email": new_email}):
+        raise HTTPException(409, "Another account already uses this email. Use a different address.")
+    last = (doc.get("email_change") or {}).get("sent_at")
+    if last and last > iso(now() - timedelta(seconds=60)):
+        raise HTTPException(429, "Please wait a minute before requesting another code.")
+    code = new_code()
+    await db.users.update_one({"_id": doc["_id"]}, {"$set": {"email_change": {
+        "new_email": new_email, "code_hash": code_hash(code), "expires": iso(now() + timedelta(minutes=15)),
+        "attempts": 0, "sent_at": iso(now())}}})
+    subj, html = emails.tpl_email_change(doc["name"], code)
+    if not await emails.send_email(to=new_email, subject=subj, html=html):
+        await db.users.update_one({"_id": doc["_id"]}, {"$unset": {"email_change": ""}})
+        raise HTTPException(502, "We couldn't send the code to that address. Check it and try again.")
+    await billing_audit("founder_email_change_requested", admin, admin.id, {"email": new_email})
+    return {"sent_to": new_email, "expires_in_minutes": 15}
+
+
+@api.post("/admin/founder/email/confirm")
+async def founder_email_confirm(body: FounderEmailConfirm, admin: User = Depends(admin_user)):
+    if not await is_founder(admin):
+        raise HTTPException(403, "Only the founder account can do this.")
+    pw = body.new_password
+    if not (re.search(r"[A-Za-z]", pw) and re.search(r"\d", pw)):
+        raise HTTPException(422, "Use at least 10 characters with letters and numbers.")
+    doc = await db.users.find_one({"_id": ObjectId(admin.id)})
+    ch = doc.get("email_change")
+    if not ch or ch["expires"] < iso(now()):
+        raise HTTPException(400, "The code has expired. Request a new one.")
+    if ch.get("attempts", 0) >= 5:
+        raise HTTPException(429, "Too many attempts. Request a new code.")
+    if not hmac.compare_digest(code_hash(body.code), ch["code_hash"]):
+        await db.users.update_one({"_id": doc["_id"]}, {"$inc": {"email_change.attempts": 1}})
+        raise HTTPException(400, "That code isn't right.")
+    if await db.users.find_one({"email": ch["new_email"], "_id": {"$ne": doc["_id"]}}):
+        raise HTTPException(409, "Another account already uses this email.")
+    if doc.get("supabase_user_id") and supa.enabled():
+        try:
+            if not await supa.update_login(doc["supabase_user_id"], ch["new_email"], pw):
+                raise HTTPException(502, "Couldn't update the login service. Nothing was changed; please try again.")
+        except supa.Unavailable:
+            raise HTTPException(503, "The login service is unreachable. Nothing was changed; please try again.")
+    old = doc["email"]
+    await db.users.update_one({"_id": doc["_id"]}, {"$set": {"email": ch["new_email"], "password_hash": hash_pw(pw), "verified": True},
+                                                   "$unset": {"email_change": "", "reset_hash": "", "reset_expires": ""}})
+    await db.app_settings.update_one({"_id": "founder"}, {"$set": {"user_id": admin.id, "email": ch["new_email"], "previous_email": old,
+                                                                   "at": iso(now())}}, upsert=True)
+    if not doc.get("supabase_user_id"):
+        fire(sync_supabase_password({**doc, "email": ch["new_email"]}, pw))
+    admin.email = ch["new_email"]
+    await billing_audit("founder_email_changed", admin, admin.id, {"email": ch["new_email"], "previous": old})
+    fresh = await db.users.find_one({"_id": doc["_id"]})
+    return {"user": User.from_mongo(fresh).safe()}
+
+
 app.include_router(api)
 app.include_router(billing_router)
 app.include_router(beta_router)
@@ -1107,7 +1193,9 @@ async def startup():
     await db.workouts.create_index([("user_id", 1), ("completed_at", -1)])
     await db.fitness_profiles.create_index("user_id", unique=True)
     await db.measurements.create_index([("user_id", 1), ("date", 1)])
-    await upsert_user(os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"], "Stefi Simon", "admin")
+    # Once the founder has moved the admin account to their own email, stop re-creating the default admin.
+    if not await db.app_settings.find_one({"_id": "founder"}):
+        await upsert_user(os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"], "Stefi Simon", "admin")
     demo = await upsert_user(os.environ["DEMO_EMAIL"], os.environ["DEMO_PASSWORD"], "Alex Demo", "user")
     await seed_demo(demo)
     await nutrition.seed_foods(db)

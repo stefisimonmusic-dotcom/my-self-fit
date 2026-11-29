@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the founder email change flow on backend and frontend. Backend: 17/17 pytest passed. Covered access control (401/403), start validations (401 wrong password, 409 existing email, 422 same email, 200 real send to example.com, 429 within 60s), confirm (400 wrong code with attempts +1, 422 for 'short1' and 'abcdefghijk', 200 success), login with new email/password (admin role, same id), old email 401, old and new JWT both get /admin/stats 200, moved=true, forgot-password 200, and after a backend restart admin@projectself.app was NOT recreated. Restored the founder through the confirm flow (planted code_hash), which also reset the Supabase auth email. Frontend: the Admin -> Settings founder card renders. Send/confirm buttons are disabled correctly, error toasts work, and the pending state, mismatch error and 'Use a different email' all work. No blocking bugs.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/founder/email/start", "issue": "If sending fails (502), email_change is unset, which also wipes sent_at. The 60s rate limit therefore doesn't apply to failed sends and the endpoint can be hit repeatedly."},
+      {"endpoint": "POST /api/admin/founder/email/confirm", "issue": "Supabase update_login runs before the Mongo update. If the Mongo update then fails (e.g. a unique email index race), Supabase and Mongo disagree on the email. The update isn't atomic and nothing rolls it back."},
+      {"endpoint": "POST /api/admin/founder/email/confirm", "issue": "Existing JWTs and sessions stay valid after the founder changes email and password. Old tokens still reach /admin/stats. Consider revoking other sessions (token version) after a credential change."},
+      {"endpoint": "POST /api/auth/reset-password", "issue": "Inconsistent password policy: reset requires min 8 characters, while the founder new password requires min 10 with letters and digits. The founder can lower their password strength through forgot-password."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Use a different email", "issue": "Only clears the react-query cache on the device. The server-side pending email_change stays, so a refetch (invalidate or focus) shows the pending state again. Sending again within 60s returns 429. There is no cancel endpoint.", "affected_testIDs": ["admin-founder-restart", "admin-founder-send-code"]}
+    ],
+    "design_issues": [
+      {"screen": "Admin -> Settings founder card", "issues": ["Small buttons are 40px tall (admin-founder-confirm, admin-founder-restart, admin-founder-send-code), below the 44px minimum touch target."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_founder_email_change.py", "/app/test_reports/pytest/pytest_founder.xml"],
+  "action_items": [
+    "Optional: keep sent_at (or a separate counter) when a send fails so the 60s rate limit still applies.",
+    "Optional: add POST /api/admin/founder/email/cancel and use it for 'Use a different email'.",
+    "Optional: revoke other sessions after a founder credential change, and align the reset-password policy with the founder rule (10+ characters, letters and digits).",
+    "Optional: increase small button height to 44px."
+  ],
+  "critical_code_review_comments": [
+    "Supabase update before Mongo update in confirm has no rollback.",
+    "server.py is 1213 lines (>700). Consider moving the founder and auth routes into modules."
+  ],
+  "updated_files": ["/app/backend/tests/test_founder_email_change.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "No users created. Temporary test email founder_test_ad44b5c0@example.com was applied to the admin and then reverted. The 4 founder_email_* billing_audit entries created by the tests were deleted by _id. Final state: admin _id 6ae701ee833b832b846a9591, email admin@projectself.app, password Admin@12345 (new bcrypt hash), supabase_user_id unchanged (5b1f9e2a-...), Supabase auth email restored through update_login, no email_change or reset_hash, app_settings {_id:'founder'} deleted. Admin and demo logins return 200.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "test_founder_email_change.py runs the full move and restart and restores the founder in test_99. It restarts the backend via supervisorctl. Run it sequentially (it is stateful). The Emergent email provider accepts example.com, so start returns 200.",
+  "rca_of_issue": ""
+}
