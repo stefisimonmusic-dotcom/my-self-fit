@@ -31,8 +31,11 @@ def demo_h():
 
 
 @pytest.fixture(scope="module")
-def starter():
+def starter(admin_h):
     email = f"test_member_{uuid.uuid4().hex[:8]}@example.com"
+    # Private beta (iteration 8): approve the email first (no complimentary Pro)
+    requests.post(f"{BASE_URL}/api/admin/beta/invites", json={"email": email, "grant_days": 0, "note": "TEST_gating"},
+                  headers=admin_h, timeout=30)
     r = requests.post(f"{BASE_URL}/api/auth/register",
                       json={"email": email, "name": "TEST_Starter", "password": "Test@12345"}, timeout=30)
     assert r.status_code == 200, r.text
@@ -105,7 +108,7 @@ class TestComplimentaryPro:
         d = requests.get(f"{BASE_URL}/api/billing/me", headers=h).json()
         assert d["tier"] == "pro" and d["source"] == "complimentary", d
         days = (datetime.fromisoformat(d["ends_at"]) - datetime.now(timezone.utc)).days
-        assert 25 <= days <= 30, days
+        assert 0 <= days <= 30, days  # launch grant ages over time
 
     def test_demo_nutrition_200(self, demo_h):
         for p in ["/api/nutrition/profile", "/api/nutrition/targets", "/api/nutrition/diary", "/api/reviews"]:

@@ -25,6 +25,7 @@ import emails  # noqa: E402
 import nutrition  # noqa: E402
 import supa  # noqa: E402
 import billing  # noqa: E402
+import beta  # noqa: E402
 from fastapi import File, Form, UploadFile  # noqa: E402
 import uuid  # noqa: E402
 
@@ -210,6 +211,7 @@ def fire(coro):
 
 
 billing_router, pro_user, is_pro, billing_startup = billing.build_router(db, current_user, admin_user)
+beta_router, beta_check_signup, beta_on_registered, beta_startup = beta.build_router(db, admin_user)
 
 
 def starter_assessment(a: dict) -> dict:
@@ -307,11 +309,13 @@ async def sync_supabase_password(doc: dict, password: str):
 @api.post("/auth/register")
 async def register(body: RegisterIn):
     email = str(body.email).lower().strip()
+    await beta_check_signup(email)
     if await db.users.find_one({"email": email}):
         raise HTTPException(409, "An account with this email already exists")
     user = User(email=email, name=body.name.strip(), password_hash=hash_pw(body.password))
     res = await db.users.insert_one(user.to_mongo())
     doc = await db.users.find_one({"_id": res.inserted_id})
+    await beta_on_registered(email, str(res.inserted_id))
     await sync_supabase_password(doc, body.password)
     await send_verification(doc)
     return {"token": make_token(str(res.inserted_id)), "user": User.from_mongo(doc).safe()}
@@ -1052,6 +1056,7 @@ async def supabase_sync_now(_: User = Depends(admin_user)):
 
 app.include_router(api)
 app.include_router(billing_router)
+app.include_router(beta_router)
 app.include_router(nutrition.build_router(db, pro_user, admin_user,
                                           lambda fp: age_from_dob(fp["dob"]) if fp.get("dob") else fp.get("age")))
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -1109,6 +1114,7 @@ async def startup():
     await db.users.create_index("supabase_user_id", unique=True, sparse=True)
     await db.progress_photos.create_index([("user_id", 1), ("date", -1)])
     await billing_startup()
+    await beta_startup()
     if os.environ.get("SUPABASE_DB_URL"):
         fire(supa.sync_loop(db))
 

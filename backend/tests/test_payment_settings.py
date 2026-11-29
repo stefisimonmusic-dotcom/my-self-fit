@@ -41,11 +41,14 @@ class TestGetConfig:
         r = requests.get(f"{BASE}/api/admin/billing/config", headers=admin_h, timeout=30)
         assert r.status_code == 200
         d = r.json()
-        for k in ["mode", "source", "key_id_hint", "has_secret", "has_webhook_secret", "checkout_available", "env_locked", "webhook_path"]:
+        # iteration 8: config split into test/live sections
+        for k in ["mode", "checkout_available", "webhook_path", "test", "live"]:
             assert k in d, k
+        for k in ["source", "key_id_hint", "has_secret", "has_webhook_secret", "env_locked"]:
+            assert k in d["test"], k
         assert d["mode"] == "unconfigured"
-        assert d["source"] is None and d["key_id_hint"] is None
-        assert d["has_secret"] is False and d["checkout_available"] is False
+        assert d["test"]["source"] is None and d["test"]["key_id_hint"] is None
+        assert d["test"]["has_secret"] is False and d["checkout_available"] is False
         assert d["webhook_path"] == "/api/razorpay/webhook"
         for w in SECRET_WORDS:
             assert w not in r.text
@@ -96,7 +99,7 @@ class TestSaveConfigRejections:
 
     def test_nothing_saved_after_failures(self, admin_h, baseline):
         d = requests.get(f"{BASE}/api/admin/billing/config", headers=admin_h, timeout=30).json()
-        assert d["mode"] == "unconfigured" and d["key_id_hint"] is None and d["has_secret"] is False
+        assert d["mode"] == "unconfigured" and d["test"]["key_id_hint"] is None and d["test"]["has_secret"] is False
         assert d.get("updated_at") == baseline.get("updated_at")
         p = requests.get(f"{BASE}/api/billing/plans", timeout=30).json()
         assert p["checkout_available"] is False and p["key_id"] is None
@@ -104,7 +107,7 @@ class TestSaveConfigRejections:
 
     def test_no_audit_entry_for_rejections(self, admin_h):
         a = requests.get(f"{BASE}/api/admin/billing/audit", headers=admin_h, timeout=30).json()
-        assert not any(x["action"] == "update_payment_settings" for x in a)
+        assert not any(x["action"] in ("update_payment_settings", "update_test_payment_settings") for x in a)
 
 
 # --- Iteration 6 fixes ---

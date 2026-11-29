@@ -1,0 +1,47 @@
+{
+  "summary": "Iteration 8: tested the Admin Dashboard (Overview, Members, Payments, Settings, Beta, Audit) and the private beta (invite-only sign-up). Backend: the new test_admin_beta_billing.py passes 36/36. Admin endpoints return 403 for demo and 401 without a token across 14 billing and beta endpoints, and 200 for admin. The beta flow works end to end: an unapproved email gets 403 with the private beta message; approve returns 200 (email lowercased); a duplicate approval returns 409; the approved user registers with complimentary Pro and the invite is marked used; approving with 0 days gives a Starter user; revoke blocks sign-up and re-approving after a revoke works; invite_only off lets anyone register, then it is set back on. Audit entries exist. Config returns test/live hints and booleans only. Test-connection shows 'API keys saved' as not ok and records an audit entry. Live switch: a wrong confirm returns 422, 'ENABLE LIVE' returns 409 listing the failed checks, disable returns 200, and an rzp_live_ key returns 422. Payments and summary have every requested field. test_billing_flow.py passes 7/7 with -n 0. Regression: membership_gating 26/26 and payment_settings plus webhook 18/18 pass, after I updated stale tests. Frontend at 390x844: every admin tab and flow works (search by name and email, pro/starter filters, grant then revoke, payments empty state and subscriptions toggle, settings mode tag and webhook URL, masked secret, Save disabled when empty, live key error toast, connection check list, live card OFF with instructions and no switch, beta switch off and back on, approve card, duplicate toast, revoke, audit list). Register shows the invite note and the private beta error; an approved mixed-case email lands on /verify with complimentary Pro. Demo membership, the Starter nutrition gate and demo login all work. No deprecated Expo packages found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/billing/live", "issue": "The 'founder-only' rule is not enforced. Any user with role=admin can switch live on or off. There is no founder flag or email check."},
+      {"endpoint": "POST /api/auth/register", "issue": "The existing-account check (409) runs before the beta check (403). An uninvited person can therefore find out whether an email has an account. Run beta_check_signup first, or return the same 403 for both."},
+      {"endpoint": "beta on_registered / invites", "issue": "A used invite stays active (revoked_at None). If that account is deleted, the email can register again and gets a second complimentary Pro grant. Re-approving a used email returns 409 'already approved'."},
+      {"endpoint": "GET /api/admin/billing/summary", "issue": "'complimentary' counts active grant documents, not distinct users: a user with both a launch grant and a beta grant counts twice. pro_monthly and pro_annual likewise count subscriptions, not users."},
+      {"endpoint": "POST /api/admin/billing/live {enabled:false}", "issue": "Writes updated_by and updated_at even when live was never on. The UI then shows 'last changed … by admin' on a switch that was never enabled. The test-connection endpoint also upserts an app_settings razorpay_test doc that holds only last_check (harmless)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AdminPayments subscriptions empty state", "issue": "The 'No subscriptions yet.' text has no testID. admin-payments-empty exists only in the payments view. Reference: /app/frontend/src/components/AdminPayments.tsx:51", "testID": "admin-payments-empty", "priority": "LOW"},
+      {"component": "Admin tab pills (HScroll)", "issue": "On long tabs (Beta, Audit) the pills row is squashed and clipped at the top (y≈65-89, against 71-107 on Overview). The ScrollView shrinks because of flexShrink. Add flexShrink: 0 to the hscroll style. Reference: /app/frontend/src/components/ui.tsx:452", "testID": "admin-tab-*", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin dashboard", "issues": ["Tab chips are 36px tall and the invite-only Switch is 40x20, both below the 44px touch target.", "Turning invite-only off and revoking a beta approval happen on one tap with no confirmation (revoking a Pro grant does ask for confirmation).", "The Audit log does not show which member a 'Grant Pro' or 'Revoke Pro Grants' entry applies to, and shows dates without times.", "Consecutive toasts briefly overlap while animating (exiting and entering at the same spot)."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_admin_beta_billing.py", "/app/backend/tests/test_billing_flow.py", "/app/backend/tests/test_membership_gating.py", "/app/backend/tests/test_payment_settings.py", "/app/test_reports/pytest/pytest_iteration8.xml"],
+  "action_items": [
+    "MEDIUM: Enforce 'founder-only' on POST /api/admin/billing/live, for example with a FOUNDER_EMAIL env var or a user flag. Today any admin can toggle it.",
+    "LOW: In /auth/register, run beta_check_signup before the existing-email 409 to avoid account enumeration.",
+    "LOW: Mark used invites so that they can't grant complimentary Pro twice. Let admins re-approve used emails.",
+    "LOW: Summary 'complimentary' should count distinct users, and Pro monthly/annual should count users.",
+    "LOW: Add flexShrink: 0 to the HScroll style (ui.tsx:452) so the admin tab pills don't get clipped. Make chips and the switch at least 44px.",
+    "LOW: Add testID to the subscriptions empty state. Add confirmation for invite-only OFF and beta revoke. Show the target email in the audit list."
+  ],
+  "critical_code_review_comments": [
+    "No secrets in any response: config/test-connection only return hints and booleans (verified by searching responses for secret_enc/webhook_enc/key_secret).",
+    "Live keys can't be entered in the app at all (rzp_live_ returns 422 before any write). The live check requires a captured test checkout payment, so live can't be turned on in this environment.",
+    "Beta is independent of billing: an invite grant is a normal pro_grants doc with reason 'Private beta invite'. Revoking an invite does not affect existing accounts.",
+    "The /admin/billing/summary and /users endpoints call compute() once per user (N+1). Fine at the current scale.",
+    "test_billing_flow.py and test_webhook_nonjson.py raise 'Event loop is closed' when run in the same pytest session (shared in-process TestClient and motor loop). Each passes on its own; run them as separate invocations."
+  ],
+  "updated_files": ["/app/backend/tests/test_admin_beta_billing.py (new)", "/app/backend/tests/test_membership_gating.py (starter fixture now approves the email first; complimentary days assertion relaxed to 0..30 because the launch grant ages)", "/app/backend/tests/test_payment_settings.py (updated to the new config shape test.{key_id_hint,...} and the update_test_payment_settings audit action)"],
+  "success_rate": {"backend": "100% (36/36 new + 7/7 billing_flow + 26/26 gating + 18/18 payment_settings/webhook)", "frontend": "~95% (all requested flows pass; minor design/testID issues)"},
+  "seed_data_creation": "Created TEST users test_beta30_14727d5d, test_beta0_7e9b16e3, test_open_2222c112, test_uibeta_c32572, test_member_2961e50e and test_member_7363d496 (@example.com), plus invites for those and test_betarev_22ae0ec5 / test_uirev_d94397. I deleted all of them by exact email with cleanup_membership_test_users.py (users, plans, workouts, grants, target audit) and deleted my 7 beta_invites by exact email. invite_only is left TRUE. Not mine, left in place: test_member_92def373, test_beta30_27564aeb, test_beta0_6bbe9716, test_open_2d9cf992 and 3 beta_invites (likely from the main agent's or a previous run). Supabase Auth users for the deleted test emails are not removed by the cleanup script. app_settings gained last_check, live_enabled=false and invite_only=true, written only through the API. No keys were saved.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Export EXPO_PUBLIC_BACKEND_URL from frontend/.env and run with -n 0. Run test_billing_flow.py on its own (event-loop clash with test_webhook_nonjson.py). Invite-only is ON: approve emails via POST /api/admin/beta/invites before registering. The gating fixture already does this. Delete created invites by exact email afterwards.",
+  "rca_of_issue": "Pill clipping: RN-web ScrollView defaults to flexShrink 1. With a long sibling ScrollView inside a flex column, the horizontal tab ScrollView (height 56, flexGrow 0) gets squashed. Fix: flexShrink: 0."
+}

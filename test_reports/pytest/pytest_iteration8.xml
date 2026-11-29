@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="7" failures="0" skipped="0" tests="88" time="118.922" timestamp="2026-11-29T07:22:02.764625+00:00" hostname="agent-env-5991143e-d5cc-4c12-858c-df6bbbe7178b"><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_billing_me_starter" time="2.703" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_pro_endpoints_402[/api/nutrition/profile]" time="0.134" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_pro_endpoints_402[/api/nutrition/targets]" time="0.136" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_pro_endpoints_402[/api/nutrition/diary]" time="0.140" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_pro_endpoints_402[/api/nutrition/foods?q=egg]" time="0.141" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_pro_endpoints_402[/api/nutrition/analytics]" time="0.118" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_pro_endpoints_402[/api/reviews]" time="0.128" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_post_review_402" time="0.138" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_lessons_locked" time="0.133" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_lesson_access" time="0.289" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_onboarding_starter_plan" time="0.255" /><testcase classname="tests.test_membership_gating.TestStarterGating" name="test_workout_and_progress_locked" time="0.370" /><testcase classname="tests.test_membership_gating.TestComplimentaryPro" name="test_complimentary[demo]" time="1.253" /><testcase classname="tests.test_membership_gating.TestComplimentaryPro" name="test_complimentary[admin]" time="0.122" /><testcase classname="tests.test_membership_gating.TestComplimentaryPro" name="test_demo_nutrition_200" time="0.515" /><testcase classname="tests.test_membership_gating.TestPlans" name="test_plans_unconfigured" time="0.130" /><testcase classname="tests.test_membership_gating.TestPlans" name="test_subscribe_503" time="0.136" /><testcase classname="tests.test_membership_gating.TestPlans" name="test_subscribe_bad_plan" time="0.116" /><testcase classname="tests.test_membership_gating.TestPlans" name="test_webhook_signature" time="0.250" /><testcase classname="tests.test_membership_gating.TestAdminBilling" name="test_admin_access[/api/admin/billing/summary]" time="36.322" /><testcase classname="tests.test_membership_gating.TestAdminBilling" name="test_admin_access[/api/admin/billing/users]" time="12.604" /><testcase classname="tests.test_membership_gating.TestAdminBilling" name="test_admin_access[/api/admin/billing/audit]" time="5.490" /><testcase classname="tests.test_membership_gating.TestAdminBilling" name="test_summary_values" time="35.862" /><testcase classname="tests.test_membership_gating.TestAdminBilling" name="test_grant_and_revoke" time="1.674" /><testcase classname="tests.test_membership_gating.TestAdminBilling" name="test_grant_validation" time="0.376" /><testcase classname="tests.test_membership_gating.TestAdminBilling" name="test_revoke_unknown_user" time="0.132" /><testcase classname="tests.test_payment_settings.TestGetConfig" name="test_admin_get_config_shape" time="1.496" /><testcase classname="tests.test_payment_settings.TestGetConfig" name="test_demo_get_config_forbidden" time="0.709" /><testcase classname="tests.test_payment_settings.TestGetConfig" name="test_unauth_get_config" time="0.142" /><testcase classname="tests.test_payment_settings.TestSaveConfigRejections" name="test_live_key_rejected" time="0.280" /><testcase classname="tests.test_payment_settings.TestSaveConfigRejections" name="test_non_test_prefix_rejected" time="0.122" /><testcase classname="tests.test_payment_settings.TestSaveConfigRejections" name="test_key_id_without_secret" time="0.135" /><testcase classname="tests.test_payment_settings.TestSaveConfigRejections" name="test_secret_without_key_id" time="0.155" /><testcase classname="tests.test_payment_settings.TestSaveConfigRejections" name="test_invalid_test_keys_rejected_by_razorpay" time="0.943" /><testcase classname="tests.test_payment_settings.TestSaveConfigRejections" name="test_too_long_key_id" time="0.136" /><testcase classname="tests.test_payment_settings.TestSaveConfigRejections" name="test_demo_cannot_save" time="0.117" /><testcase classname="tests.test_payment_settings.TestSaveConfigRejections" name="test_nothing_saved_after_failures" time="0.252" /><testcase classname="tests.test_payment_settings.TestSaveConfigRejections" name="test_no_audit_entry_for_rejections" time="0.112" /><testcase classname="tests.test_payment_settings.TestIteration6Fixes" name="test_revoke_unknown_user_404" time="0.133" /><testcase classname="tests.test_payment_settings.TestIteration6Fixes" name="test_revoke_invalid_id_404" time="0.121" /><testcase classname="tests.test_payment_settings.TestIteration6Fixes" name="test_webhook_non_json_400" time="0.120" /><testcase classname="tests.test_payment_settings.TestIteration6Fixes" name="test_webhook_bad_sig_400" time="0.139" /><testcase classname="tests.test_payment_settings.TestIteration6Fixes" name="test_demo_membership_complimentary" time="0.113" /><testcase classname="tests.test_payment_settings.TestIteration6Fixes" name="test_subscribe_503" time="0.140" /><testcase classname="tests.test_webhook_nonjson" name="test_signed_non_json_webhook_400" time="0.119" /><testcase classname="tests.test_billing_flow" name="test_launch_grant_and_starter" time="0.002"><error message="failed on setup with &quot;RuntimeError: Event loop is closed&quot;">tests/test_billing_flow.py:117: in ctx
+    client.portal.call(seed)
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:340: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:265: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_billing_flow.py:111: in seed
+    r = await db.users.insert_one({"email": f"{k}@t.io", "name": k, "role": role})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/metaprogramming.py:75: in method
+    return framework.run_on_executor(
+/root/.venv/lib/python3.11/site-packages/motor/frameworks/asyncio/__init__.py:85: in run_on_executor
+    return loop.run_in_executor(_EXECUTOR, functools.partial(fn, *args, **kwargs))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:817: in run_in_executor
+    self._check_closed()
+/usr/local/lib/python3.11/asyncio/base_events.py:520: in _check_closed
+    raise RuntimeError('Event loop is closed')
+E   RuntimeError: Event loop is closed</error></testcase><testcase classname="tests.test_billing_flow" name="test_monthly_checkout_verify_and_isolation" time="0.000"><error message="failed on setup with &quot;RuntimeError: Event loop is closed&quot;">tests/test_billing_flow.py:117: in ctx
+    client.portal.call(seed)
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:340: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:265: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_billing_flow.py:111: in seed
+    r = await db.users.insert_one({"email": f"{k}@t.io", "name": k, "role": role})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/metaprogramming.py:75: in method
+    return framework.run_on_executor(
+/root/.venv/lib/python3.11/site-packages/motor/frameworks/asyncio/__init__.py:85: in run_on_executor
+    return loop.run_in_executor(_EXECUTOR, functools.partial(fn, *args, **kwargs))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:817: in run_in_executor
+    self._check_closed()
+/usr/local/lib/python3.11/asyncio/base_events.py:520: in _check_closed
+    raise RuntimeError('Event loop is closed')
+E   RuntimeError: Event loop is closed</error></testcase><testcase classname="tests.test_billing_flow" name="test_webhooks_signature_duplicates_renewal_failure" time="0.000"><error message="failed on setup with &quot;RuntimeError: Event loop is closed&quot;">tests/test_billing_flow.py:117: in ctx
+    client.portal.call(seed)
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:340: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:265: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_billing_flow.py:111: in seed
+    r = await db.users.insert_one({"email": f"{k}@t.io", "name": k, "role": role})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/metaprogramming.py:75: in method
+    return framework.run_on_executor(
+/root/.venv/lib/python3.11/site-packages/motor/frameworks/asyncio/__init__.py:85: in run_on_executor
+    return loop.run_in_executor(_EXECUTOR, functools.partial(fn, *args, **kwargs))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:817: in run_in_executor
+    self._check_closed()
+/usr/local/lib/python3.11/asyncio/base_events.py:520: in _check_closed
+    raise RuntimeError('Event loop is closed')
+E   RuntimeError: Event loop is closed</error></testcase><testcase classname="tests.test_billing_flow" name="test_cancel_keeps_access_until_period_end_then_expires" time="0.000"><error message="failed on setup with &quot;RuntimeError: Event loop is closed&quot;">tests/test_billing_flow.py:117: in ctx
+    client.portal.call(seed)
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:340: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:265: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_billing_flow.py:111: in seed
+    r = await db.users.insert_one({"email": f"{k}@t.io", "name": k, "role": role})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/metaprogramming.py:75: in method
+    return framework.run_on_executor(
+/root/.venv/lib/python3.11/site-packages/motor/frameworks/asyncio/__init__.py:85: in run_on_executor
+    return loop.run_in_executor(_EXECUTOR, functools.partial(fn, *args, **kwargs))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:817: in run_in_executor
+    self._check_closed()
+/usr/local/lib/python3.11/asyncio/base_events.py:520: in _check_closed
+    raise RuntimeError('Event loop is closed')
+E   RuntimeError: Event loop is closed</error></testcase><testcase classname="tests.test_billing_flow" name="test_annual_plan_and_completed" time="0.000"><error message="failed on setup with &quot;RuntimeError: Event loop is closed&quot;">tests/test_billing_flow.py:117: in ctx
+    client.portal.call(seed)
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:340: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:265: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_billing_flow.py:111: in seed
+    r = await db.users.insert_one({"email": f"{k}@t.io", "name": k, "role": role})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/metaprogramming.py:75: in method
+    return framework.run_on_executor(
+/root/.venv/lib/python3.11/site-packages/motor/frameworks/asyncio/__init__.py:85: in run_on_executor
+    return loop.run_in_executor(_EXECUTOR, functools.partial(fn, *args, **kwargs))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:817: in run_in_executor
+    self._check_closed()
+/usr/local/lib/python3.11/asyncio/base_events.py:520: in _check_closed
+    raise RuntimeError('Event loop is closed')
+E   RuntimeError: Event loop is closed</error></testcase><testcase classname="tests.test_billing_flow" name="test_admin_grant_audit_and_summary" time="0.000"><error message="failed on setup with &quot;RuntimeError: Event loop is closed&quot;">tests/test_billing_flow.py:117: in ctx
+    client.portal.call(seed)
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:340: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:265: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_billing_flow.py:111: in seed
+    r = await db.users.insert_one({"email": f"{k}@t.io", "name": k, "role": role})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/metaprogramming.py:75: in method
+    return framework.run_on_executor(
+/root/.venv/lib/python3.11/site-packages/motor/frameworks/asyncio/__init__.py:85: in run_on_executor
+    return loop.run_in_executor(_EXECUTOR, functools.partial(fn, *args, **kwargs))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:817: in run_in_executor
+    self._check_closed()
+/usr/local/lib/python3.11/asyncio/base_events.py:520: in _check_closed
+    raise RuntimeError('Event loop is closed')
+E   RuntimeError: Event loop is closed</error></testcase><testcase classname="tests.test_billing_flow" name="test_live_mode_blocked_without_approval" time="0.000"><error message="failed on setup with &quot;RuntimeError: Event loop is closed&quot;">tests/test_billing_flow.py:117: in ctx
+    client.portal.call(seed)
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:340: in call
+    return cast(T_Retval, self.start_task_soon(func, *args).result())
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+/root/.venv/lib/python3.11/site-packages/anyio/from_thread.py:265: in _call_func
+    retval = await retval_or_awaitable
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_billing_flow.py:111: in seed
+    r = await db.users.insert_one({"email": f"{k}@t.io", "name": k, "role": role})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/metaprogramming.py:75: in method
+    return framework.run_on_executor(
+/root/.venv/lib/python3.11/site-packages/motor/frameworks/asyncio/__init__.py:85: in run_on_executor
+    return loop.run_in_executor(_EXECUTOR, functools.partial(fn, *args, **kwargs))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:817: in run_in_executor
+    self._check_closed()
+/usr/local/lib/python3.11/asyncio/base_events.py:520: in _check_closed
+    raise RuntimeError('Event loop is closed')
+E   RuntimeError: Event loop is closed</error></testcase><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[get-/api/admin/billing/summary-None]" time="0.927" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[get-/api/admin/billing/users-None]" time="0.253" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[get-/api/admin/billing/audit-None]" time="0.251" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[get-/api/admin/billing/config-None]" time="0.231" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[get-/api/admin/billing/payments-None]" time="0.267" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[post-/api/admin/billing/config-body5]" time="0.277" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[post-/api/admin/billing/test-connection-body6]" time="0.337" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[post-/api/admin/billing/live-body7]" time="0.264" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[post-/api/admin/billing/grant-body8]" time="0.257" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[post-/api/admin/billing/revoke-grants/000000000000000000000000-None]" time="0.481" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[get-/api/admin/beta-None]" time="0.274" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[post-/api/admin/beta/settings-body11]" time="0.238" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[post-/api/admin/beta/invites-body12]" time="0.260" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_demo_forbidden_and_anon_unauthorized[post-/api/admin/beta/invites/test_noauth@example.com/revoke-None]" time="0.241" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_admin_get_ok[/api/admin/billing/summary]" time="0.946" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_admin_get_ok[/api/admin/billing/users]" time="0.154" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_admin_get_ok[/api/admin/billing/audit]" time="0.134" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_admin_get_ok[/api/admin/billing/config]" time="0.130" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_admin_get_ok[/api/admin/billing/payments]" time="0.132" /><testcase classname="tests.test_admin_beta_billing.TestAdminAuth" name="test_admin_get_ok[/api/admin/beta]" time="0.136" /><testcase classname="tests.test_admin_beta_billing.TestBeta" name="test_status_invite_only" time="0.123" /><testcase classname="tests.test_admin_beta_billing.TestBeta" name="test_unapproved_register_403" time="0.135" /><testcase classname="tests.test_admin_beta_billing.TestBeta" name="test_approve_with_days_register_gets_pro" time="1.447" /><testcase classname="tests.test_admin_beta_billing.TestBeta" name="test_approve_zero_days_is_starter" time="1.054" /><testcase classname="tests.test_admin_beta_billing.TestBeta" name="test_revoke_unused_blocks_register" time="0.785" /><testcase classname="tests.test_admin_beta_billing.TestBeta" name="test_invalid_invite_payloads" time="0.402" /><testcase classname="tests.test_admin_beta_billing.TestBeta" name="test_invite_only_off_then_on" time="1.473" /><testcase classname="tests.test_admin_beta_billing.TestBeta" name="test_audit_entries" time="0.143" /><testcase classname="tests.test_admin_beta_billing.TestPaymentConfig" name="test_config_shape_no_secrets" time="0.133" /><testcase classname="tests.test_admin_beta_billing.TestPaymentConfig" name="test_connection_test_mode" time="0.274" /><testcase classname="tests.test_admin_beta_billing.TestPaymentConfig" name="test_live_wrong_confirm_422" time="0.123" /><testcase classname="tests.test_admin_beta_billing.TestPaymentConfig" name="test_live_correct_confirm_409" time="0.117" /><testcase classname="tests.test_admin_beta_billing.TestPaymentConfig" name="test_live_disable_ok" time="0.142" /><testcase classname="tests.test_admin_beta_billing.TestPaymentConfig" name="test_live_key_rejected" time="0.135" /><testcase classname="tests.test_admin_beta_billing.TestPaymentsSummary" name="test_payments_shape" time="0.221" /><testcase classname="tests.test_admin_beta_billing.TestPaymentsSummary" name="test_summary_fields" time="0.149" /></testsuite></testsuites>

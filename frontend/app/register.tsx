@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -19,6 +20,7 @@ export default function Register() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const beta = useQuery({ queryKey: ["beta-status"], queryFn: () => api<{ invite_only: boolean }>("/beta/status") });
 
   const submit = async () => {
     setError("");
@@ -42,6 +44,9 @@ export default function Register() {
       <Header title="Join the Founding Beta" />
       <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={[s.content, { paddingBottom: insets.bottom + spacing.xl }]} keyboardShouldPersistTaps="handled">
         <Text style={s.lead}>Create your account. We&apos;ll email you a code to confirm it&apos;s you.</Text>
+        {beta.data?.invite_only ? (
+          <Text style={s.lead} testID="register-invite-note">Project SELF is in private beta: use the email address the SELF team approved. SELF Starter is free — no payment details needed.</Text>
+        ) : null}
         <Field label="First name" value={name} onChangeText={setName} placeholder="Your name" autoComplete="given-name" testID="register-name-input" />
         <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" placeholder="you@example.com" testID="register-email-input" />
         <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry placeholder="At least 8 characters" testID="register-password-input" returnKeyType="go" onSubmitEditing={submit} />

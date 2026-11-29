@@ -449,7 +449,7 @@ const useStyles = makeStyles((c) => ({
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, minHeight: 56 },
   rowIcon: { width: 36, height: 36, borderRadius: radius.md, backgroundColor: c.brandPrimarySoft, alignItems: "center", justifyContent: "center" },
   rowLabel: { color: c.onSurface, fontSize: font.lg },
-  hscroll: { flexGrow: 0, height: 56 },
+  hscroll: { flexGrow: 0, flexShrink: 0, height: 56 },
   hscrollContent: { gap: spacing.sm, paddingHorizontal: spacing.lg, alignItems: "center" },
   toast: {
     position: "absolute",

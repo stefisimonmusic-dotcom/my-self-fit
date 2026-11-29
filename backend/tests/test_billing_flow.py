@@ -27,7 +27,7 @@ NOW = int(time.time())
 FAKE = {"subs": {}, "plans": [], "payments": {}}
 
 
-async def fake_rzp(method, path, body=None, params=None):
+async def fake_rzp(method, path, body=None, params=None, m=None):
     if path == "/plans" and method == "GET":
         return {"items": FAKE["plans"]}
     if path == "/plans" and method == "POST":

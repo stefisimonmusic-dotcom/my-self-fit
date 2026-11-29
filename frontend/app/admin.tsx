@@ -7,8 +7,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Button, Card, Chip, ErrorState, Header, HScroll, Loading, Tag } from "@/src/components/ui";
-import { AdminMembers } from "@/src/components/AdminMembers";
+import { AdminAudit, AdminMembers, MembershipStats } from "@/src/components/AdminMembers";
+import { AdminBeta } from "@/src/components/AdminBeta";
+import { AdminPayments } from "@/src/components/AdminPayments";
+import { PaymentSettings } from "@/src/components/PaymentSettings";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
+
+const TABS = ["overview", "members", "payments", "settings", "beta", "audit", "users", "feedback", "foods"] as const;
 
 export default function Admin() {
   const s = useStyles();
@@ -16,7 +21,7 @@ export default function Admin() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const router = useRouter();
-  const [tab, setTab] = useState<"overview" | "members" | "users" | "feedback" | "foods">("overview");
+  const [tab, setTab] = useState<(typeof TABS)[number]>("overview");
   const stats = useQuery({ queryKey: ["admin", "stats"], queryFn: () => api<any>("/admin/stats"), enabled: user?.role === "admin" });
   const users = useQuery({ queryKey: ["admin", "users"], queryFn: () => api<any[]>("/admin/users"), enabled: user?.role === "admin" });
   const foods = useQuery({ queryKey: ["admin-foods"], queryFn: () => api<any[]>("/admin/foods"), enabled: user?.role === "admin" });
@@ -37,7 +42,7 @@ export default function Admin() {
     <View style={s.root}>
       <Header title="Admin dashboard" subtitle="Founding Beta overview" />
       <HScroll>
-        {(["overview", "members", "users", "feedback", "foods"] as const).map((t) => (
+        {TABS.map((t) => (
           <Chip key={t} label={t[0].toUpperCase() + t.slice(1)} selected={tab === t} onPress={() => setTab(t)} testID={`admin-tab-${t}`} />
         ))}
       </HScroll>
@@ -50,6 +55,7 @@ export default function Admin() {
           contentContainerStyle={[s.content, { paddingBottom: insets.bottom + spacing.xl }]}
           refreshControl={<RefreshControl refreshing={stats.isRefetching} onRefresh={refetchAll} tintColor={colors.brandPrimary} />}
         >
+          {tab === "overview" ? <Text style={s.section}>Community</Text> : null}
           {tab === "overview" ? (
             <View style={s.grid}>
               {[
@@ -69,7 +75,12 @@ export default function Admin() {
               ))}
             </View>
           ) : null}
+          {tab === "overview" ? <MembershipStats /> : null}
           {tab === "members" ? <AdminMembers /> : null}
+          {tab === "payments" ? <AdminPayments /> : null}
+          {tab === "settings" ? <PaymentSettings /> : null}
+          {tab === "beta" ? <AdminBeta /> : null}
+          {tab === "audit" ? <AdminAudit /> : null}
           {tab === "users"
             ? users.data?.map((u) => (
                 <Card key={u.id} style={s.item} testID={`admin-user-${u.id}`}>
@@ -128,6 +139,7 @@ const useStyles = makeStyles((c) => ({
   stat: { width: "48.5%", padding: spacing.lg, borderRadius: radius.lg, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, gap: 2 },
   statVal: { color: c.brandPrimary, fontSize: 28, fontWeight: "500" },
   caption: { color: c.muted, fontSize: font.sm },
+  section: { color: c.onSurface, fontSize: font.lg, fontWeight: "500" },
   item: { gap: spacing.xs },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   itemTitle: { color: c.onSurface, fontSize: font.lg, fontWeight: "500" },

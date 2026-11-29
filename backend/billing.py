@@ -61,8 +61,9 @@ def ts(epoch) -> Optional[str]:
     return iso(datetime.fromtimestamp(int(epoch), timezone.utc)) if epoch else None
 
 
-# Test-mode keys saved by an admin in the app (encrypted at rest). Environment secrets always win.
-_stored: dict = {}
+# Test-mode keys saved by an admin in the app (encrypted at rest) and the founder's Live switch.
+_stored: dict = {}   # app_settings "razorpay_test"
+_switch: dict = {}   # app_settings "payments": {"live_enabled": bool, ...}
 
 
 def _fernet():
@@ -76,42 +77,64 @@ def _dec(v: Optional[str]) -> str:
     try:
         return _fernet().decrypt(v.encode()).decode()
     except Exception:  # encryption key changed: treat as not set up (admin can re-save)
-        log.warning("Saved Razorpay settings could not be decrypted; re-save them in Admin → Members")
+        log.warning("Saved Razorpay test settings could not be decrypted; re-save them in Admin → Settings")
         return ""
 
 
-def _creds() -> tuple:
-    if os.environ.get("RAZORPAY_KEY_ID"):
-        return os.environ["RAZORPAY_KEY_ID"].strip(), os.environ.get("RAZORPAY_KEY_SECRET", "").strip(), "environment"
-    if os.environ.get("RAZORPAY_TEST_KEY_ID"):
-        return os.environ["RAZORPAY_TEST_KEY_ID"].strip(), os.environ.get("RAZORPAY_TEST_KEY_SECRET", "").strip(), "environment"
+def _env(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
+def test_creds() -> tuple:
+    """TEST credentials: RAZORPAY_TEST_KEY_ID/SECRET secrets, a test key in RAZORPAY_KEY_ID, or the admin form."""
+    if _env("RAZORPAY_TEST_KEY_ID"):
+        return _env("RAZORPAY_TEST_KEY_ID"), _env("RAZORPAY_TEST_KEY_SECRET"), "environment"
+    if _env("RAZORPAY_KEY_ID").startswith("rzp_test_"):
+        return _env("RAZORPAY_KEY_ID"), _env("RAZORPAY_KEY_SECRET"), "environment"
     if _stored.get("key_id"):
         return _stored["key_id"], _dec(_stored.get("secret_enc")), "admin"
     return "", "", None
 
 
-def key_id() -> str:
-    return _creds()[0]
-
-
-def key_secret() -> str:
-    return _creds()[1]
-
-
-def webhook_secret() -> str:
-    return os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip() or _dec(_stored.get("webhook_enc"))
+def live_creds() -> tuple:
+    """LIVE credentials only ever come from the platform secret manager (never the admin form)."""
+    kid = _env("RAZORPAY_KEY_ID")
+    return (kid, _env("RAZORPAY_KEY_SECRET"), "environment") if kid.startswith("rzp_live_") else ("", "", None)
 
 
 def mode() -> str:
-    kid = key_id()
-    return "live" if kid.startswith("rzp_live_") else "test" if kid.startswith("rzp_test_") else "unconfigured"
+    if _switch.get("live_enabled") and live_creds()[0]:
+        return "live"
+    return "test" if test_creds()[0] else "unconfigured"
+
+
+def creds(m: Optional[str] = None) -> tuple:
+    return live_creds() if (m or mode()) == "live" else test_creds()
+
+
+def key_id(m: Optional[str] = None) -> str:
+    return creds(m)[0]
+
+
+def key_secret(m: Optional[str] = None) -> str:
+    return creds(m)[1]
+
+
+def webhook_secrets() -> list:
+    """(mode, secret) pairs. Test and live webhooks may hit the same URL, each signed with its own secret."""
+    out = []
+    if live_creds()[0] and _env("RAZORPAY_WEBHOOK_SECRET"):
+        out.append(("live", _env("RAZORPAY_WEBHOOK_SECRET")))
+    test = _env("RAZORPAY_TEST_WEBHOOK_SECRET") or _dec(_stored.get("webhook_enc")) or \
+        (_env("RAZORPAY_WEBHOOK_SECRET") if not live_creds()[0] else "")
+    if test:
+        out.append(("test", test))
+    return out
 
 
 def checkout_block_reason() -> Optional[str]:
     if not (key_id() and key_secret()):
         return "Payments are not set up yet."
-    if mode() == "live" and os.environ.get("PAYMENTS_LIVE_APPROVED", "").lower() != "true":
-        return "Live payments have not been switched on yet."
     return None
 
 
@@ -119,11 +142,10 @@ class RazorpayError(Exception):
     pass
 
 
-async def rzp(method: str, path: str, body: Optional[dict] = None, params: Optional[dict] = None) -> dict:
+async def rzp(method: str, path: str, body: Optional[dict] = None, params: Optional[dict] = None, m: Optional[str] = None) -> dict:
     try:
         async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.request(method, f"{RZP}{path}", json=body, params=params,
-                                auth=(key_id(), key_secret()))
+            r = await c.request(method, f"{RZP}{path}", json=body, params=params, auth=(key_id(m), key_secret(m)))
     except httpx.HTTPError as e:
         raise RazorpayError(f"network: {type(e).__name__}")
     if r.status_code >= 400:
@@ -138,29 +160,32 @@ async def rzp(method: str, path: str, body: Optional[dict] = None, params: Optio
 _plan_ids: dict = {}
 
 
-async def plan_id(kind: str) -> str:
-    """Resolve the Razorpay plan id. Uses RAZORPAY_PLAN_<KIND>_ID if set (required in live mode, never created).
-    In test mode, finds the matching test plan or creates it once. Always checks amount and period."""
-    if kind in _plan_ids:
-        return _plan_ids[kind]
+async def plan_id(kind: str, m: Optional[str] = None) -> str:
+    """Resolve and validate the Razorpay plan for this mode.
+    Live: RAZORPAY_PLAN_<KIND>_ID (your existing live plans; never created).
+    Test: RAZORPAY_TEST_PLAN_<KIND>_ID, else the matching test plan is found or created once."""
+    m = m or mode()
+    if (m, kind) in _plan_ids:
+        return _plan_ids[(m, kind)]
     p = PLANS[kind]
-    pid = os.environ.get(f"RAZORPAY_PLAN_{kind.upper()}_ID", "").strip()
+    pid = _env(f"RAZORPAY_PLAN_{kind.upper()}_ID") if m == "live" else _env(f"RAZORPAY_TEST_PLAN_{kind.upper()}_ID")
     if pid:
-        plan = await rzp("GET", f"/plans/{pid}")
-    elif mode() == "test":
-        found = (await rzp("GET", "/plans", params={"count": 100})).get("items", [])
+        plan = await rzp("GET", f"/plans/{pid}", m=m)
+    elif m == "test":
+        found = (await rzp("GET", "/plans", params={"count": 100}, m=m)).get("items", [])
         plan = next((x for x in found if x["item"]["name"] == p["name"] and x["item"]["amount"] == p["amount"]
                      and x["period"] == p["period"] and x["interval"] == p["interval"]), None)
         if not plan:
             plan = await rzp("POST", "/plans", {"period": p["period"], "interval": p["interval"],
                                                 "item": {"name": p["name"], "amount": p["amount"], "currency": "INR",
-                                                         "description": f"{p['name']} (test mode)"}})
+                                                         "description": f"{p['name']} (test mode)"}}, m=m)
             log.info("Created Razorpay TEST plan %s for %s", plan["id"], kind)
     else:
         raise RazorpayError(f"RAZORPAY_PLAN_{kind.upper()}_ID is not set")
-    if plan["item"]["amount"] != p["amount"] or plan["period"] != p["period"] or plan["interval"] != p["interval"]:
+    if plan["item"]["amount"] != p["amount"] or plan["period"] != p["period"] or plan["interval"] != p["interval"] \
+            or plan["item"].get("currency", "INR") != "INR":
         raise RazorpayError(f"Plan {plan['id']} does not match {p['name']} ({p['price_label']}/{p['per']})")
-    _plan_ids[kind] = plan["id"]
+    _plan_ids[(m, kind)] = plan["id"]
     return plan["id"]
 
 
@@ -179,6 +204,10 @@ def build_router(db, current_user, admin_user) -> tuple:
         _stored.clear()
         if saved:
             _stored.update(saved)
+        sw = await db.app_settings.find_one({"_id": "payments"})
+        _switch.clear()
+        if sw:
+            _switch.update(sw)
 
     async def compute(user) -> dict:
         now = utcnow()
@@ -217,7 +246,7 @@ def build_router(db, current_user, admin_user) -> tuple:
         local = await db.subscriptions.find_one({"rzp_id": rzp_id})
         if not local:
             return None
-        e = entity if entity and entity.get("id") == rzp_id else await rzp("GET", f"/subscriptions/{rzp_id}")
+        e = entity if entity and entity.get("id") == rzp_id else await rzp("GET", f"/subscriptions/{rzp_id}", m=local.get("mode"))
         upd = {"status": e["status"], "current_start": ts(e.get("current_start")), "current_end": ts(e.get("current_end")),
                "charge_at": ts(e.get("charge_at")), "ended_at": ts(e.get("ended_at")), "paid_count": e.get("paid_count", 0),
                "remaining_count": e.get("remaining_count"), "synced_at": iso(utcnow())}
@@ -235,7 +264,23 @@ def build_router(db, current_user, admin_user) -> tuple:
                "amount": p.get("amount", 0), "currency": p.get("currency", "INR"), "status": p.get("status"),
                "method": p.get("method"), "error": (p.get("error_description") or None), "mode": sub.get("mode"),
                "created_at": ts(p.get("created_at")) or iso(utcnow()), "source": source}
+        prev = await db.payments.find_one({"payment_id": p["id"]}, {"status": 1})
+        if prev and prev.get("status") in ("refunded", "partially_refunded"):
+            doc.pop("status")
         await db.payments.update_one({"payment_id": p["id"]}, {"$set": doc}, upsert=True)
+
+    async def record_refund(rf: dict, m: str):
+        """Refunds are recorded against the payment. Access keeps following the subscription's Razorpay status
+        (cancel the subscription as well if the customer should lose Pro)."""
+        await db.refunds.update_one({"refund_id": rf["id"]}, {"$set": {
+            "refund_id": rf["id"], "payment_id": rf.get("payment_id"), "amount": rf.get("amount", 0), "status": rf.get("status"),
+            "mode": m, "created_at": ts(rf.get("created_at")) or iso(utcnow())}}, upsert=True)
+        pay = await db.payments.find_one({"payment_id": rf.get("payment_id")})
+        if pay:
+            total = sum(x["amount"] for x in await db.refunds.find({"payment_id": pay["payment_id"],
+                                                                    "status": {"$ne": "failed"}}).to_list(100))
+            await db.payments.update_one({"_id": pay["_id"]}, {"$set": {
+                "refunded_amount": total, "status": "refunded" if total >= pay["amount"] else "partially_refunded"}})
 
     async def audit(action: str, admin, target: Optional[str], details: dict):
         await db.billing_audit.insert_one({"action": action, "admin_id": admin.id if admin else "system",
@@ -283,7 +328,7 @@ def build_router(db, current_user, admin_user) -> tuple:
         if m["source"] == "subscription" and not m["cancel_at_cycle_end"]:
             raise HTTPException(409, "You already have an active SELF Pro subscription.")
         try:
-            pid = await plan_id(body.plan)
+            pid = await plan_id(body.plan, mode())
             recent = await db.subscriptions.find_one({"user_id": user.id, "plan_id": pid, "status": "created", "mode": mode(),
                                                        "created_at": {"$gt": iso(utcnow() - timedelta(hours=1))}})
             if recent:
@@ -321,7 +366,7 @@ def build_router(db, current_user, admin_user) -> tuple:
             raise HTTPException(400, "Payment could not be verified")
         try:
             sub = await sync_sub(local["rzp_id"])
-            pay = await rzp("GET", f"/payments/{body.razorpay_payment_id}")
+            pay = await rzp("GET", f"/payments/{body.razorpay_payment_id}", m=local.get("mode"))
             await record_payment(pay, sub, "checkout")
         except RazorpayError as e:
             log.warning("Verify sync failed: %s", e)
@@ -338,7 +383,7 @@ def build_router(db, current_user, admin_user) -> tuple:
         local = await db.subscriptions.find_one({"rzp_id": m["subscription_id"], "user_id": user.id})
         try:
             at_end = 1 if local.get("status") == "active" else 0  # no billing cycle yet -> cancel now
-            e = await rzp("POST", f"/subscriptions/{local['rzp_id']}/cancel", {"cancel_at_cycle_end": at_end})
+            e = await rzp("POST", f"/subscriptions/{local['rzp_id']}/cancel", {"cancel_at_cycle_end": at_end}, m=local.get("mode"))
             await db.subscriptions.update_one({"_id": local["_id"]}, {"$set": {"cancel_at_cycle_end": True,
                                                                                 "cancel_requested_at": iso(utcnow())}})
             await sync_sub(local["rzp_id"], e)
@@ -351,10 +396,10 @@ def build_router(db, current_user, admin_user) -> tuple:
     @r.post("/razorpay/webhook")
     async def webhook(request: Request, x_razorpay_signature: str = Header(""), x_razorpay_event_id: str = Header("")):
         await refresh_settings()
-        secret = webhook_secret()
         raw = await request.body()
-        expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest() if secret else ""
-        if not secret or not hmac.compare_digest(expected, x_razorpay_signature):
+        hook_mode = next((m for m, sec in webhook_secrets()
+                          if hmac.compare_digest(hmac.new(sec.encode(), raw, hashlib.sha256).hexdigest(), x_razorpay_signature)), None)
+        if not hook_mode:
             raise HTTPException(400, "Invalid signature")
         try:
             event = json.loads(raw)
@@ -363,7 +408,7 @@ def build_router(db, current_user, admin_user) -> tuple:
         event_id = x_razorpay_event_id or hashlib.sha256(raw).hexdigest()
         try:
             await db.webhook_events.insert_one({"event_id": event_id, "event": event.get("event"), "received_at": iso(utcnow()),
-                                                "processed": False})
+                                                "mode": hook_mode, "processed": False})
         except DuplicateKeyError:
             seen = await db.webhook_events.find_one({"event_id": event_id})
             if seen and seen.get("processed"):
@@ -374,6 +419,7 @@ def build_router(db, current_user, admin_user) -> tuple:
             payload = event.get("payload", {})
             sub_e = payload.get("subscription", {}).get("entity", {})
             pay_e = payload.get("payment", {}).get("entity", {})
+            ref_e = payload.get("refund", {}).get("entity", {})
             sub = None
             if sub_e.get("id"):
                 # Always re-fetch: webhooks can arrive out of order, the API holds the current truth.
@@ -384,6 +430,8 @@ def build_router(db, current_user, admin_user) -> tuple:
                 await db.payment_failures.update_one({"payment_id": pay_e["id"]}, {"$set": {
                     "payment_id": pay_e["id"], "amount": pay_e.get("amount"), "error": pay_e.get("error_description"),
                     "invoice_id": pay_e.get("invoice_id"), "email": pay_e.get("email"), "at": iso(utcnow())}}, upsert=True)
+            if ref_e.get("id"):
+                await record_refund(ref_e, hook_mode)
             await db.webhook_events.update_one({"event_id": event_id}, {"$set": {"processed": True,
                                                                                   "subscription_id": sub_e.get("id")}})
         except Exception as e:
@@ -404,18 +452,25 @@ def build_router(db, current_user, admin_user) -> tuple:
         for s in subs:
             by_status[s["status"]] = by_status.get(s["status"], 0) + 1
         paying = [s for s in subs if sub_gives_pro(s, now)]
-        grants = await db.pro_grants.count_documents({"revoked_at": None, "ends_at": {"$gt": iso(now)}})
-        pays = await db.payments.find({"status": "captured"}).to_list(10000)
+        grants = len(await db.pro_grants.distinct("user_id", {"revoked_at": None, "ends_at": {"$gt": iso(now)}}))
+        tiers = {}
+        for d in await db.users.find({}, {"role": 1}).to_list(10000):
+            t = (await compute(type("U", (), {"id": str(d["_id"]), "role": d.get("role", "user")})))["tier"]
+            tiers[t] = tiers.get(t, 0) + 1
+        pays = await db.payments.find({"status": {"$in": ["captured", "refunded", "partially_refunded"]},
+                                       "mode": mode() if mode() != "unconfigured" else "test"}).to_list(10000)
         months = {}
         for p in pays:
             k = p["created_at"][:7]
-            months[k] = months.get(k, 0) + p["amount"]
+            months[k] = months.get(k, 0) + p["amount"] - p.get("refunded_amount", 0)
         return {"mode": mode(), "checkout_available": checkout_block_reason() is None,
                 "users": await db.users.count_documents({}),
-                "pro_monthly": sum(1 for s in paying if s["plan"] == "monthly"),
-                "pro_annual": sum(1 for s in paying if s["plan"] == "annual"),
+                "pro_monthly": len({s["user_id"] for s in paying if s["plan"] == "monthly"}),
+                "pro_annual": len({s["user_id"] for s in paying if s["plan"] == "annual"}),
                 "complimentary": grants, "by_status": by_status,
-                "revenue_total": sum(p["amount"] for p in pays) / 100,
+                "revenue_total": sum(p["amount"] - p.get("refunded_amount", 0) for p in pays) / 100,
+                "refunded_total": sum(p.get("refunded_amount", 0) for p in pays) / 100,
+                "starter": tiers.get("starter", 0), "pro_total": tiers.get("pro", 0),
                 "revenue_by_month": [{"month": k, "amount": v / 100} for k, v in sorted(months.items(), reverse=True)][:12],
                 "failed_payments": await db.payments.count_documents({"status": "failed"}) + await db.payment_failures.count_documents({})}
 
@@ -446,7 +501,8 @@ def build_router(db, current_user, admin_user) -> tuple:
              "reason": body.reason.strip(), "granted_by": admin.id, "granted_by_email": admin.email,
              "created_at": iso(now), "revoked_at": None}
         res = await db.pro_grants.insert_one(g)
-        await audit("grant_pro", admin, body.user_id, {"days": body.days, "reason": g["reason"], "ends_at": g["ends_at"]})
+        target = await db.users.find_one({"_id": ObjectId(body.user_id)}, {"email": 1})
+        await audit("grant_pro", admin, body.user_id, {"email": target["email"], "days": body.days, "reason": g["reason"], "ends_at": g["ends_at"]})
         return {"id": str(res.inserted_id), "ends_at": g["ends_at"]}
 
     @r.post("/admin/billing/revoke-grants/{user_id}")
@@ -455,7 +511,8 @@ def build_router(db, current_user, admin_user) -> tuple:
             raise HTTPException(404, "User not found")
         res = await db.pro_grants.update_many({"user_id": user_id, "revoked_at": None},
                                               {"$set": {"revoked_at": iso(utcnow()), "revoked_by": admin.email}})
-        await audit("revoke_pro_grants", admin, user_id, {"revoked": res.modified_count})
+        target = await db.users.find_one({"_id": ObjectId(user_id)}, {"email": 1})
+        await audit("revoke_pro_grants", admin, user_id, {"email": target["email"], "revoked": res.modified_count})
         return {"revoked": res.modified_count}
 
     @r.get("/admin/billing/audit")
@@ -468,12 +525,20 @@ def build_router(db, current_user, admin_user) -> tuple:
         key_secret: str = Field("", max_length=128)
         webhook_secret: str = Field("", max_length=128)
 
-    def config_out(request: Optional[Request] = None) -> dict:
-        kid, sec, source = _creds()
-        return {"mode": mode(), "source": source, "key_id_hint": f"{kid[:9]}…{kid[-4:]}" if kid else None,
-                "has_secret": bool(sec), "has_webhook_secret": bool(webhook_secret()),
-                "checkout_available": checkout_block_reason() is None, "unavailable_reason": checkout_block_reason(),
-                "env_locked": bool(os.environ.get("RAZORPAY_KEY_ID") or os.environ.get("RAZORPAY_TEST_KEY_ID")),
+    def hint(kid: str) -> Optional[str]:
+        return f"{kid[:9]}…{kid[-4:]}" if kid else None
+
+    def config_out() -> dict:
+        tk, ts_, tsrc = test_creds()
+        lk, ls, _ = live_creds()
+        secrets_ = dict(webhook_secrets())
+        return {"mode": mode(), "checkout_available": checkout_block_reason() is None, "unavailable_reason": checkout_block_reason(),
+                "test": {"key_id_hint": hint(tk), "has_secret": bool(ts_), "has_webhook_secret": "test" in secrets_, "source": tsrc,
+                         "env_locked": tsrc == "environment", "last_check": _stored.get("last_check")},
+                "live": {"key_id_hint": hint(lk), "has_secret": bool(ls), "has_webhook_secret": "live" in secrets_,
+                         "plans_configured": bool(_env("RAZORPAY_PLAN_MONTHLY_ID") and _env("RAZORPAY_PLAN_ANNUAL_ID")),
+                         "enabled": bool(_switch.get("live_enabled")), "enabled_by": _switch.get("updated_by"),
+                         "enabled_at": _switch.get("updated_at"), "last_check": _switch.get("last_check")},
                 "webhook_path": "/api/razorpay/webhook",
                 "updated_at": _stored.get("updated_at"), "updated_by": _stored.get("updated_by")}
 
@@ -484,14 +549,15 @@ def build_router(db, current_user, admin_user) -> tuple:
 
     @r.post("/admin/billing/config")
     async def save_config(body: ConfigIn, admin=Depends(admin_user)):
-        """Save Razorpay TEST keys. Live keys are refused here; they belong in Emergent's secure secrets."""
-        if os.environ.get("RAZORPAY_KEY_ID") or os.environ.get("RAZORPAY_TEST_KEY_ID"):
-            raise HTTPException(409, "Keys are already managed in Emergent's secure settings.")
+        """Save Razorpay TEST keys. Live keys are refused here; they belong in the platform secret manager."""
+        await refresh_settings()
         kid, sec, wh = body.key_id.strip(), body.key_secret.strip(), body.webhook_secret.strip()
         if kid.startswith("rzp_live_"):
-            raise HTTPException(422, "Live keys can't be saved here. Live payments stay off until you approve them.")
+            raise HTTPException(422, "Live keys can't be saved here. Add them in Emergent's Deployment → Secrets.")
         if kid and not kid.startswith("rzp_test_"):
             raise HTTPException(422, "That doesn't look like a Razorpay Test Key ID (it starts with rzp_test_).")
+        if (kid or sec) and test_creds()[2] == "environment":
+            raise HTTPException(409, "Test keys are already managed in Emergent's secure settings.")
         new_kid = kid or _stored.get("key_id", "")
         new_sec = sec or (_dec(_stored.get("secret_enc")) if kid in ("", _stored.get("key_id")) else "")
         if (kid or sec) and not (new_kid and new_sec):
@@ -510,17 +576,93 @@ def build_router(db, current_user, admin_user) -> tuple:
                "secret_enc": _fernet().encrypt(new_sec.encode()).decode() if new_sec else _stored.get("secret_enc"),
                "webhook_enc": _fernet().encrypt(wh.encode()).decode() if wh else _stored.get("webhook_enc")}
         await db.app_settings.replace_one({"_id": "razorpay_test"}, doc, upsert=True)
-        _stored.clear()
-        _stored.update(doc)
         _plan_ids.clear()
-        await audit("update_payment_settings", admin, None, {"key_id_hint": f"{new_kid[:9]}…{new_kid[-4:]}" if new_kid else None,
-                                                             "keys_changed": bool(kid or sec), "webhook_changed": bool(wh)})
+        await refresh_settings()
+        await audit("update_test_payment_settings", admin, None, {"key_id_hint": hint(new_kid),
+                                                                  "keys_changed": bool(kid or sec), "webhook_changed": bool(wh)})
         return config_out()
 
+    class CheckIn(BaseModel):
+        mode: Literal["test", "live"] = "test"
+
+    @r.post("/admin/billing/test-connection")
+    async def test_connection(body: CheckIn, admin=Depends(admin_user)):
+        """Confirms keys, plans (amount + interval) and webhook secret on the server. Never returns secrets."""
+        await refresh_settings()
+        m = body.mode
+        kid, sec, _ = creds(m)
+        checks = [{"name": "API keys saved", "ok": bool(kid and sec)}]
+        if kid and sec:
+            try:
+                await rzp("GET", "/plans", params={"count": 1}, m=m)
+                checks.append({"name": "Razorpay accepted the keys", "ok": True})
+                for k in PLANS:
+                    try:
+                        _plan_ids.pop((m, k), None)
+                        pid = await plan_id(k, m)
+                        checks.append({"name": f"{PLANS[k]['name']} plan ({PLANS[k]['price_label']}/{PLANS[k]['per']})", "ok": True, "detail": pid})
+                    except RazorpayError as e:
+                        checks.append({"name": f"{PLANS[k]['name']} plan", "ok": False, "detail": str(e)[:120]})
+            except RazorpayError as e:
+                checks.append({"name": "Razorpay accepted the keys", "ok": False, "detail": str(e)[:120]})
+        checks.append({"name": "Webhook secret saved", "ok": m in dict(webhook_secrets())})
+        hooks = await db.webhook_events.count_documents({"mode": m, "processed": True})
+        checks.append({"name": "Webhook events received", "ok": hooks > 0, "detail": f"{hooks} processed"})
+        if m == "live":
+            paid = await db.payments.count_documents({"mode": "test", "status": "captured", "source": "checkout"})
+            checks.append({"name": "A verified test payment has passed", "ok": paid > 0, "detail": f"{paid} test payments"})
+        result = {"mode": m, "ok": all(c["ok"] for c in checks), "checks": checks, "at": iso(utcnow()), "by": admin.email}
+        await db.app_settings.update_one({"_id": "payments" if m == "live" else "razorpay_test"},
+                                         {"$set": {"last_check": {"ok": result["ok"], "at": result["at"]}}}, upsert=True)
+        await audit("payment_connection_test", admin, None, {"mode": m, "ok": result["ok"]})
+        return result
+
+    class LiveIn(BaseModel):
+        enabled: bool
+        confirm: str = ""
+
+    @r.post("/admin/billing/live")
+    async def set_live(body: LiveIn, admin=Depends(admin_user)):
+        """Founder-only switch. Live checkout turns on only after live keys, live plans and a passed test flow."""
+        if admin.email.lower() != os.environ.get("ADMIN_EMAIL", "").strip().lower():
+            raise HTTPException(403, "Only the founder account can change live payments.")
+        await refresh_settings()
+        if body.enabled == bool(_switch.get("live_enabled")):
+            return config_out()
+        if body.enabled:
+            if body.confirm != "ENABLE LIVE":
+                raise HTTPException(422, "Type ENABLE LIVE to confirm.")
+            result = await test_connection(CheckIn(mode="live"), admin)
+            if not result["ok"]:
+                failed = ", ".join(c["name"] for c in result["checks"] if not c["ok"])
+                raise HTTPException(409, f"Live mode can't be switched on yet: {failed}.")
+        await db.app_settings.update_one({"_id": "payments"}, {"$set": {"live_enabled": body.enabled, "updated_by": admin.email,
+                                                                         "updated_at": iso(utcnow())}}, upsert=True)
+        _plan_ids.clear()
+        await refresh_settings()
+        await audit("live_mode_on" if body.enabled else "live_mode_off", admin, None, {})
+        return config_out()
+
+    @r.get("/admin/billing/payments")
+    async def payments(_=Depends(admin_user)):
+        emails = {str(u["_id"]): u["email"] for u in await db.users.find({}, {"email": 1}).to_list(10000)}
+        pays = await db.payments.find({}).sort("created_at", -1).to_list(500)
+        subs = await db.subscriptions.find({"status": {"$ne": "created"}}).sort("created_at", -1).to_list(500)
+        refunds = await db.refunds.find({}).sort("created_at", -1).to_list(200)
+        fails = await db.payment_failures.find({}).sort("at", -1).to_list(100)
+        return {"payments": [{"id": p["payment_id"], "email": emails.get(p["user_id"]), "subscription_id": p["rzp_sub_id"],
+                              "plan": p["plan"], "amount": p["amount"], "refunded_amount": p.get("refunded_amount", 0),
+                              "status": p["status"], "method": p.get("method"), "mode": p.get("mode"),
+                              "created_at": p["created_at"], "error": p.get("error")} for p in pays],
+                "subscriptions": [{"id": x["rzp_id"], "email": emails.get(x["user_id"]), "plan": x["plan"], "status": x["status"],
+                                   "mode": x.get("mode"), "current_end": x.get("current_end"), "paid_count": x.get("paid_count", 0),
+                                   "created_at": x["created_at"]} for x in subs],
+                "refunds": [{k: v for k, v in x.items() if k != "_id"} for x in refunds],
+                "unmatched_failures": [{k: v for k, v in x.items() if k not in ("_id", "email")} for x in fails]}
+
     async def startup():
-        saved = await db.app_settings.find_one({"_id": "razorpay_test"})
-        if saved:
-            _stored.update(saved)
+        await refresh_settings()
+        await db.refunds.create_index("refund_id", unique=True)
         await db.subscriptions.create_index("rzp_id", unique=True)
         await db.subscriptions.create_index([("user_id", 1), ("created_at", -1)])
         await db.webhook_events.create_index("event_id", unique=True)

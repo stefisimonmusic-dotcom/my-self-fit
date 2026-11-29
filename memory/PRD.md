@@ -53,3 +53,8 @@ Premium beginner-friendly fitness coaching app ("A little guidance. A lot of gro
 - Keys: env RAZORPAY_KEY_ID/SECRET (live, needs PAYMENTS_LIVE_APPROVED=true) or RAZORPAY_TEST_KEY_ID/SECRET, or admin in-app Payment settings (test keys only, validated, Fernet-encrypted in app_settings). Test plans auto-created in Razorpay test mode by name; live requires RAZORPAY_PLAN_MONTHLY_ID/ANNUAL_ID (never created).
 - Frontend: app/membership.tsx, src/membership.ts, ProGate/UpgradeCard, nutrition/_layout gate, AdminMembers + PaymentSettings.
 - BLOCKER: no Razorpay test keys saved yet (Emergent key card would not submit). Real checkout untested.
+
+## Admin dashboard + beta (Iteration 8)
+- Admin tabs: overview (community + membership stats), members (search/filter, grant/revoke), payments (verified payments, subscriptions, refunds), settings (test keys form, test connection, live switch: founder ADMIN_EMAIL only, typed ENABLE LIVE, requires live keys+plans+webhook secret+a verified test payment), beta, audit.
+- Test/Live separation: test creds = RAZORPAY_TEST_KEY_ID/SECRET env or admin form (encrypted); live creds = RAZORPAY_KEY_ID rzp_live_ env only; webhook secrets: RAZORPAY_WEBHOOK_SECRET (live), RAZORPAY_TEST_WEBHOOK_SECRET or admin form (test). Webhook verifies raw body vs either secret. Refunds: refund.* events update payment status/refunded_amount.
+- beta.py: invite-only sign-up ON by default (app_settings beta), beta_invites with optional complimentary Pro days.
