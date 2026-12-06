@@ -1,0 +1,44 @@
+{
+  "summary": "Trial (Link A /trial) + paid join (Link B /join) + no-free-tier gating. Backend: 33/33 pytest pass (new tests/test_trial_entitlement.py). Covered: duplicate apply gives the same message and keeps one doc; 422 validation; bad invite 404; demo 403 on /admin/trials; 402 for a non-entitled user on plan/current, workouts, progress, lessons, fitness-profile, measurements, progress-photos, nutrition/diary and POST onboarding; 200 for demo and admin; activate gives 403 when unverified, 403 for another verified user (the message names the invited email), 200 with 168h, then 409 on reuse; extend +24h; expiry gives 402 and tier starter, admin state 'expired'; revoke makes the invite 404; place cap gives 409, then reject works; bad id 404. RCA: approve returning 502 is NOT the provider blocking @example.com. The cause is app_url() falling back to request.base_url (http://...cluster-0... internal host) when there is no Origin header and PUBLIC_APP_URL is unset. emails.py rejects non-https links (G3). With an https Origin header, approve for @example.com returns 200 and the email is accepted (202). Frontend (390x844 + 1280x800): /trial apply works (submit is disabled until valid, then trial-apply-done shows). /join shows both plans and the register/login/trial buttons. A non-entitled verified user lands on /membership with no tabs, 'No active plan', the upgrade button (test mode) and 'Account & settings'. /, /(tabs), /nutrition and /progress all redirect to /membership. Trial activation UI works end to end: logged-out card -> trial-activate-auth -> register with the email prefilled -> /verify (code) -> back to the link automatically -> 'Start my 7-day trial' -> /onboarding. Membership then shows 'SELF Pro · 7-day free trial' with the end date, and revisiting the link shows trial-activate-used. Admin Trials tab works: places card, cap save/reset, chips with counts, reject, approve & invite (from the browser), resend button for invited, extend 24h (168 -> 192h), revoke button. Members/Payments/Settings/Beta/Audit/Overview tabs load. Demo regression OK (home tabs, plan, nutrition, progress, academy, profile, body-profile, membership Complimentary). BUG: registering via /join skips the verify screen and lands on /membership. No deprecated Expo packages detected.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/trials/{id}/approve, /resend", "issue": "trial.py:52-53 app_url() uses PUBLIC_APP_URL (not set in backend/.env), then the Origin header, then request.base_url (http internal host). Requests without an Origin header fail with 502 because emails.py:84 requires https links. This hits native (Expo Go/iOS/Android) admin clients, curl and scripts. Web admin works because the browser sends Origin. Fix: set PUBLIC_APP_URL in backend/.env to the public https URL, or at least never fall back to base_url."},
+      {"endpoint": "places()", "issue": "used counts every status=approved application, including expired trials, so places never free up after trials end (only revoke frees one). Confirm this is intended."},
+      {"endpoint": "Members tab revoke grant vs trial", "issue": "Revoking a trial user's Pro grant from Admin -> Members leaves trial_applications in state 'active', so the Trials tab shows a wrong state and wrong remaining hours."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "join.tsx useEffect", "issue": "Registering via /join -> join-register skips the verify screen. register.tsx calls router.replace('/verify'), but Join is still mounted under it and its effect `if (user) router.replace('/membership')` fires when signIn sets the user, replacing /verify. Verified: after register the URL is /membership and verify-code-input is absent. Fix: only redirect on initial mount / when focused (useFocusEffect or useIsFocused), or skip when the redirect was set by go().", "testID": "join-register", "priority": "HIGH"},
+      {"component": "Non-entitled deep links", "issue": "A non-entitled user can open /academy, /body-profile and /fitness-profile, which show 'Unable to load...' error states (402), and /onboarding, which shows the full 7-step assessment that then fails with 402 on submit. Profile (reached via membership-account) lists Body profile, Edit fitness profile, Nutrition setup, Weekly review, Academy and Retake assessment, which all lead to dead ends. /workouts gives 'Unmatched Route'. Add a membership redirect/guard for these stack routes or hide those rows for non-Pro users.", "testID": "membership-account", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Copy contradicting 'no free membership'", "issues": ["welcome.tsx:72 'Get started — it's free'", "membership.tsx:117 'Free' tag on the No active plan card", "profile.tsx:30/49 'SELF Starter' tag and 'SELF Starter · upgrade to SELF Pro'", "register.tsx:49 invite note 'SELF Starter is free' (shown only when invite_only is on)"]},
+      {"screen": "/trial", "issues": ["Ghost links trial-apply-join / trial-apply-login are 40px tall (<44px touch target) and overlap each other's pill outline with no gap"]},
+      {"screen": "AdminTrials", "issues": ["Revoke has no confirmation", "Cap field: non-numeric input sends Number('abc') = NaN, which is serialised as null and silently sets the limit to unlimited"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_trial_entitlement.py", "/app/test_reports/pytest/pytest_trial.xml"],
+  "action_items": [
+    "Fix join.tsx: the redirect effect must not override register's replace('/verify') (use useFocusEffect/useIsFocused or a mount-only check)",
+    "Set PUBLIC_APP_URL (public https URL) in backend/.env, or derive https from X-Forwarded-Proto/Host. Otherwise approve/resend return 502 from native admin clients and from requests without an Origin header",
+    "Guard Pro-only stack routes (/onboarding, /academy, /body-profile, /fitness-profile, nutrition setup, review) for non-entitled users by redirecting to /membership, and hide Pro rows on Profile",
+    "Update leftover 'free'/'SELF Starter' copy (welcome button, membership Free tag, profile tag/row, register invite note)",
+    "Optional: sync the trial application state when a grant is revoked from Members; validate the cap input; add a confirmation before Revoke"
+  ],
+  "critical_code_review_comments": [
+    "trial.py approve: no atomic place reservation, so concurrent approvals can exceed max_places (count, then update). Low risk with a single admin.",
+    "trial.py revoke also unsets token_hash and keeps the unique email, so a revoked applicant can never re-apply (consistent with one trial per email).",
+    "(tabs)/_layout.tsx:21 redirects only when m.data is loaded. If /billing/me errors, the tabs render for anyone (the backend still returns 402, so the data is safe)."
+  ],
+  "updated_files": ["/app/backend/tests/test_trial_entitlement.py (new)"],
+  "success_rate": {"backend": "100% (33/33)", "frontend": "~85% (/join register skips verify; non-entitled deep links not guarded)"},
+  "seed_data_creation": "All test users, trial applications, pro_grants and matching audit rows were deleted by exact id/email. Some billing_audit rows from pytest (trial_places_set/extended/revoked with random test_*@example.com emails) were left. invite_only=false and trial max_places=null were left as found. Approving from the browser sent one invite email to test_ui_pending_z1@example.com (reserved domain).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "browser_automation has no pymongo. To verify via the UI, run a background python script that waits for the user's verify_hash and overwrites it with sha256('123456'), then type 123456 in verify-code-input. On /trial/activate the screen can be mounted twice in the stack, so use '[data-testid=\"trial-activate-start\"]:visible'. Approve via requests needs an Origin: https://<public host> header, or it returns 502. Demo's complimentary Pro grant ends 2026-12-21, after which demo becomes non-entitled (402s).",
+  "rca_of_issue": "502 on approve: trial.app_url() -> request.base_url = http://my-self-fit--2p7lwphr.cluster-0.preview.emergentcf.cloud -> emails.py G3 rejects non-https links -> send_email False -> 502, and status reverts. Not provider-related: with an https Origin, @example.com is accepted (202)."
+}

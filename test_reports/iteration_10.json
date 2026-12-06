@@ -1,0 +1,35 @@
+{
+  "summary": "Razorpay TEST-mode subscription checkout verified end-to-end. Backend: 8/8 pytest pass. /api/billing/plans gives mode=test, checkout_available=true, key_id rzp_test_...46lc (no secret). POST /billing/subscribe monthly returns sub_* with mode=test, and the Mongo doc has mode=test, plan_id=plan_U5vN0SMi6KFo65. Annual returns plan_U5vN2QAbG1JOIU. A repeat call within 1h reuses the same created sub. Bad plan gives 422 and no auth gives 401/403. Admin test-connection(test) passes keys saved, Razorpay accepted, both plans (ids match) and webhook secret saved. Config shows live.enabled=false. Frontend at 390x844: a new starter user on /membership chose monthly and tapped membership-upgrade-button. window.Razorpay loaded and the checkout iframe opened: Project SELF, Rs399, 'charge Rs399 every month until 4 Nov 2036'. Test card 4718 6091 0820 4366 (12/30, CVV 123) was ACCEPTED (no 'International cards' error). Steps: RBI 'Save this card' consent -> 'Securely saving your card' OTP (Skip OTP) -> Axis Bank OTP -> 'Pay on bank's page' -> Razorpay demo bank page (gateway/mocksharp, key_id=rzp_test_U2mPs4AJEB46lc) -> Success. App then showed SELF Pro Monthly · Active · Renews Dec 28, 2026 and Payment history Rs399 Paid. DB: sub status active, mode test, payment captured, mode test, source checkout. Signed TEST webhooks subscription.authenticated/activated/charged were received and processed (mode=test). /billing/verify returned 200. No live key in backend logs and no billing errors. RCA of the user's error: card 4100 2800 0000 1007 is not a mandate-capable card for Razorpay Subscriptions in test mode. Razorpay treats it as unsupported/international for recurring. Use 4718 6091 0820 4366 instead. This is not an app or config bug.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "uvicorn --reload", "issue": "The backend hot-reloads when files in /app/backend/tests/ change (WatchFiles). Writing test files restarts the server and can drop requests in flight. Consider excluding tests/ from the reload dirs."},
+      {"endpoint": "plan_id() test mode", "issue": "No RAZORPAY_TEST_PLAN_*_ID env vars are set. The test plans are found by name/amount match in the first 100 plans from GET /plans (count=100), and created if not found. If the test account ever has more than 100 plans, a duplicate plan could be created. Optional: set RAZORPAY_TEST_PLAN_MONTHLY_ID=plan_U5vN0SMi6KFo65 and RAZORPAY_TEST_PLAN_ANNUAL_ID=plan_U5vN2QAbG1JOIU to pin them."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Razorpay checkout", "issues": ["No 'Test mode' ribbon text was found in the checkout iframe's innerText (Razorpay may show it graphically or not at all in checkout_v2). The app's own test-mode banner (membership-test-banner) is visible. The plan description 'Billed Rs399 every month' is passed to Razorpay but is not shown on the mobile checkout_v2 layout; Razorpay shows its own 'charge Rs399 every month' line instead."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_razorpay_test_mode_checkout.py", "/app/backend/tests/cleanup_rzp_test_users.py", "/app/backend/tests/inspect_rzp_test_user.py", "/app/test_reports/pytest/pytest_rzp_test_mode.xml"],
+  "action_items": [
+    "Tell the user to use Razorpay's subscription/mandate test card 4718 6091 0820 4366 (any future expiry, any CVV). Tick 'Save this card', then Skip OTP -> 'Pay on bank's page' -> Success. 4100 2800 0000 1007 is not supported for recurring subscriptions.",
+    "Optional: pin the test plan IDs via RAZORPAY_TEST_PLAN_MONTHLY_ID / RAZORPAY_TEST_PLAN_ANNUAL_ID.",
+    "Optional: show a short 'Use test card 4718 6091 0820 4366' hint in membership-test-banner while mode is test."
+  ],
+  "critical_code_review_comments": [
+    "billing.py is 690 lines, close to the 700-line limit. Consider splitting admin routes from customer routes.",
+    "Live creds come only from env (rzp_live_). The admin form refuses live keys, and mode() needs both _switch.live_enabled and live creds. Test-mode isolation is correct."
+  ],
+  "updated_files": ["/app/backend/tests/test_razorpay_test_mode_checkout.py", "/app/backend/tests/cleanup_rzp_test_users.py", "/app/backend/tests/inspect_rzp_test_user.py"],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "100% (checkout open + full test payment flow)"},
+  "seed_data_creation": "Created TEST user test_rzp_api_1795943052590@example.com and its beta invite. It had 2 test subscriptions (sub_U5w1rNxAhklmDy monthly active, sub_U5w1uLsRKHXMfK annual created), 1 test payment and 3 webhook_events. The active test sub was cancelled via /api/billing/cancel (at cycle end, test mode). All Mongo docs were then deleted by exact id/email. The Supabase auth user/profile row for that email may remain because the app has no delete-user API. app_settings were not modified, apart from test-connection writing razorpay_test.last_check as designed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Invite-only: POST /api/admin/beta/invites first. In the Razorpay iframe, use press_sequentially (not fill) for the mobile number. Flow: Continue -> 'Card' -> inputs card.number/card.expiry/card.cvv/save checkbox -> Continue -> 'Skip OTP' -> 'Pay on bank's page' opens a popup -> click 'Success'. The screenshot path must be .jpg when quality is set.",
+  "rca_of_issue": "The 'International cards are not supported' error came from Razorpay, not the app. The backend checkout is in TEST mode: the key rzp_test_...46lc is in the mock bank URL and the DB/API show mode=test with the correct test plan IDs. Card 4100 2800 0000 1007 is not mandate-capable for Subscriptions in Razorpay test mode. Use 4718 6091 0820 4366; it was verified to complete successfully."
+}

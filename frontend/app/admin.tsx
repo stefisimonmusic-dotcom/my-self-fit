@@ -9,12 +9,13 @@ import { useAuth } from "@/src/auth";
 import { Button, Card, Chip, ErrorState, Header, HScroll, Loading, Tag } from "@/src/components/ui";
 import { AdminAudit, AdminMembers, MembershipStats } from "@/src/components/AdminMembers";
 import { AdminBeta } from "@/src/components/AdminBeta";
+import { AdminTrials } from "@/src/components/AdminTrials";
 import { AdminPayments } from "@/src/components/AdminPayments";
 import { PaymentSettings } from "@/src/components/PaymentSettings";
 import { FounderAccount } from "@/src/components/FounderAccount";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
-const TABS = ["overview", "members", "payments", "settings", "beta", "audit", "users", "feedback", "foods"] as const;
+const TABS = ["overview", "trials", "members", "payments", "settings", "beta", "audit", "users", "feedback", "foods"] as const;
 
 export default function Admin() {
   const s = useStyles();
@@ -77,6 +78,7 @@ export default function Admin() {
             </View>
           ) : null}
           {tab === "overview" ? <MembershipStats /> : null}
+          {tab === "trials" ? <AdminTrials /> : null}
           {tab === "members" ? <AdminMembers /> : null}
           {tab === "payments" ? <AdminPayments /> : null}
           {tab === "settings" ? <FounderAccount /> : null}

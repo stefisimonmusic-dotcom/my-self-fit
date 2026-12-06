@@ -1,0 +1,38 @@
+{
+  "summary": "Retest of the iteration 11 fixes. All requested items pass. Backend: tests/test_trial_entitlement.py 34/34 pass, including a new TestInviteEmail test. Admin approve of a delivered+label@resend.dev application with NO Origin header returns 200 (state invited, invites_sent 1, token_hash set, email 202 Accepted). The link therefore came from PUBLIC_APP_URL (https), not from base_url. Resend returns 200 (invites_sent 2, new token_hash), then revoke works. HIGH fix verified: /join -> join-register -> register lands on /verify (verify-code-input visible, URL stays /verify). After the code is entered the user goes to /membership. MEDIUM fix verified for a verified non-entitled user, both on hard deep links and on in-app taps from the Profile rows (body, fitness, nutrition, review, academy, retake). These routes all redirect to /membership: /academy, /academy/1, /body-profile, /fitness-profile, /onboarding, /measurement, /review, /nutrition/{setup,add,analytics,meal-plan,targets}, /workout/1, /, /plan, /progress, /nutrition, /plan-preview, /exercise/abc. These stay reachable: /profile, /membership, /settings, /feedback, /founder, /verify. /admin shows 'Admin access required'. Copy checks: the welcome button says 'Get started'; Membership shows 'No active plan' and 'Pro features locked'; Profile shows the 'No active plan' tag and 'No active plan · choose SELF Pro'. Regression: demo login gives home tabs; plan, nutrition, progress, academy, body-profile, fitness-profile, review, workout, profile and membership show no error states, and membership shows Complimentary with 'Pro features unlocked'. Demo workout count is unchanged at 8. A verified admin opening /join is redirected to /membership. Trial activation UI works end to end: trial-activate-auth -> register with the email prefilled -> /verify -> back to the link -> 'Start my 7-day trial' -> /onboarding. Membership then shows 'SELF Pro · 7-day free trial', revisiting the link shows trial-activate-used, and /academy is accessible. Admin Trials tab: filter chips work and Extend 24h changes 168h to 192h with a toast. Members/Payments/Settings/Beta/Audit/Overview tabs load without errors. No deprecated Expo packages detected.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/trials/{id}/approve, /resend", "issue": "The email provider rate-limits bursts (429 'email rate limit exceeded', roughly 1 email per tens of seconds after a burst; verification emails count too). send_email returns False, so approve/resend give a generic 502 'couldn't be sent'. Through the ingress the client receives a Cloudflare 502 HTML page, not the JSON detail. Approve correctly reverts to pending. Consider mapping provider 429 to a 429/503 with a 'please wait a minute and retry' message so the admin UI shows a useful toast."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Profile (non-entitled)", "issues": ["The GROW rows (Body profile, Edit fitness profile, Nutrition setup, Weekly review, SELF Academy, Retake assessment) are still shown with no lock indicator. Tapping one now bounces to /membership, which works but is surprising. Consider a lock icon or 'Pro' badge."]},
+      {"screen": "register.tsx:49", "issues": ["The invite note still says 'SELF Starter is free — no payment details needed.' It is only shown when invite_only is on, but it contradicts the no-free-tier model."]},
+      {"screen": "AuthGate (_layout.tsx:28)", "issues": ["locked requires m.data, so while /billing/me is loading (or if it errors) Pro screens render briefly and fire requests that get 402. This was not visible in testing because the redirect was fast."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_trial_entitlement.py", "/app/test_reports/pytest/pytest_trial_it12.xml"],
+  "action_items": [
+    "Optional: surface email-provider 429 as a clear 'rate limited, retry shortly' error on approve/resend, not a generic 502",
+    "Optional: replace 'SELF Starter is free' in register.tsx:49",
+    "Optional: show a lock indicator on the Pro-only Profile rows for non-entitled users",
+    "Housekeeping: tests/test_membership_gating.py is stale (built for the old Starter free tier) and fails/errors under the current access model. Update or remove it."
+  ],
+  "critical_code_review_comments": [
+    "join.tsx now redirects only when user?.verified, so register -> /verify is no longer overridden. Verify's own redirect then goes to /membership via REDIRECT_KEY.",
+    "PRO_ROUTES in _layout.tsx covers (tabs), onboarding, academy, body-profile, fitness-profile, measurement, plan-preview, exercise, workout, review and nutrition. Admin is exempt.",
+    "trial.app_url() still falls back to request.base_url if PUBLIC_APP_URL is ever removed. Now that the env var is set, this is not a problem."
+  ],
+  "updated_files": ["/app/backend/tests/test_trial_entitlement.py (added TestInviteEmail: approve+resend without an Origin header, with rate-limit sleeps)"],
+  "success_rate": {"backend": "100% (34/34 trial/entitlement tests)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created and then deleted: users test_join12a@example.com and test_trial12ui@example.com (plus 1 pro_grant), trial application 6b151c61d7965fd98261348e, and the pytest-created users/applications (removed by fixture). The trial_applications collection is empty again. max_places is still null and invite_only was not touched. 7 older test_* users from Nov 21/29 (earlier iterations) remain and were not created by this run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Writing files under /app/backend (including tests/) triggers a uvicorn WatchFiles reload. Wait ~10s before running pytest, or requests get a Cloudflare 502. The email provider rate-limits (429) after about 5 sends in a burst. Run TestInviteEmail on its own, after at least 60s of email quiet (it sleeps 65s between approve and resend). Use delivered+<label>@resend.dev for real-send tests. For the verify UI, run /tmp/verify_patcher.py-style background patching of users.verify_hash = sha256('123456'). The admin Trials list defaults to the Pending filter; click admin-trials-filter-active/all to see other cards.",
+  "rca_of_issue": "Iteration 11 issues are resolved. The /join verify skip was caused by an unconditional `if (user) replace('/membership')`; it is now limited to verified users. Approve 502 without Origin was caused by the base_url fallback; PUBLIC_APP_URL is now set. Non-entitled deep links are now covered by the AuthGate PRO_ROUTES redirect."
+}

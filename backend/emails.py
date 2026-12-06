@@ -151,6 +151,15 @@ def tpl_email_change(name: str, code: str):
         "<p>Enter this code in Admin → Settings within 15 minutes. If this wasn't you, ignore this email.</p>"))
 
 
+def tpl_trial_invite(name: str, link: str):
+    return ("You're in: your Project SELF 7-day free trial", _wrap(
+        "Your free trial is approved",
+        f"<p>Hi {escape(name)}, your application for a 7-day Project SELF Pro trial has been approved.</p>"
+        f'<p><a href="{escape(link)}" style="display:inline-block;background:#A8D36B;color:#101713;padding:12px 20px;border-radius:999px;text-decoration:none">Activate my trial</a></p>'
+        "<p>Create your account with this email address (or sign in), verify your email, then start the trial. "
+        "Your 7 days (168 hours) begin when you activate. No payment details needed, and you won't be charged.</p>"))
+
+
 def tpl_reset(name: str, code: str):
     return ("Your Project SELF password reset code", _wrap(
         "Reset your password",

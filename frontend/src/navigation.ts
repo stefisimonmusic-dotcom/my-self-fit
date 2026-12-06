@@ -8,3 +8,6 @@ export const IMAGES = {
   academy: "https://images.unsplash.com/photo-1787089573640-dc0c444c49e0?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
   mats: "https://images.unsplash.com/photo-1763004871583-4183d64096b1?crop=entropy&cs=srgb&fm=jpg&q=85&w=1200",
 };
+
+/** Where to go after sign-in / email verification (set by the trial and join links). */
+export const REDIRECT_KEY = "post_auth_redirect";

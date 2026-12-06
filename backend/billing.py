@@ -34,10 +34,10 @@ LAUNCH_GRANT_DAYS = 30
 
 FREE_LESSONS = {"how-to-start", "progressive-overload", "recovery-basics", "soreness-vs-pain", "calories-explained"}
 
-STARTER_FEATURES = ["Account, fitness profile and body assessment", "A basic 3-day workout plan",
-                    "Workout logging and session history", "Body measurements and progress photos",
-                    "The first lesson of every SELF Academy topic"]
-PRO_FEATURES = ["A personalised plan built around your goal, schedule and equipment",
+STARTER_FEATURES: list = []  # no permanent free tier: Project SELF needs a trial or a subscription
+PRO_FEATURES = ["Your fitness profile, body assessment, measurements and progress photos",
+                "Workout plans, guided sessions, logging and history",
+                "A personalised plan built around your goal, schedule and equipment",
                 "Progress insights: consistency heatmap, weekly volume and best lifts",
                 "Nutrition: calorie & macro targets, food diary, water and recipes",
                 "Meal planning and nutrition analytics", "Weekly progress reviews with coaching insights",
@@ -45,7 +45,7 @@ PRO_FEATURES = ["A personalised plan built around your goal, schedule and equipm
 TERMS = ["Prices are in Indian Rupees. The amount shown is the total you are charged, including applicable taxes.",
          "Your subscription renews automatically each billing period until you cancel.",
          "Cancel any time from this screen. You keep SELF Pro until the end of the period you have paid for; no partial refunds.",
-         "If a renewal payment fails, Razorpay retries it and you keep SELF Pro while it retries. If all retries fail, your plan returns to SELF Starter.",
+         "If a renewal payment fails, Razorpay retries it and you keep SELF Pro while it retries. If all retries fail, Pro features lock until you subscribe again.",
          "Your workouts, nutrition logs and progress history are never deleted when a plan ends."]
 
 

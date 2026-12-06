@@ -69,7 +69,7 @@ export default function Welcome() {
         </View>
       </ScrollView>
       <View style={[s.footer, { paddingBottom: insets.bottom + spacing.lg }]}>
-        <Button title="Get started — it's free" onPress={() => router.push("/register")} testID="welcome-get-started-button" icon="arrow-forward" />
+        <Button title="Get started" onPress={() => router.push("/register")} testID="welcome-get-started-button" icon="arrow-forward" />
         <Button title="I already have an account" variant="ghost" onPress={() => router.push("/login")} testID="welcome-login-button" />
       </View>
     </View>

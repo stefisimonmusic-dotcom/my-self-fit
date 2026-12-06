@@ -58,3 +58,11 @@ Premium beginner-friendly fitness coaching app ("A little guidance. A lot of gro
 - Admin tabs: overview (community + membership stats), members (search/filter, grant/revoke), payments (verified payments, subscriptions, refunds), settings (test keys form, test connection, live switch: founder ADMIN_EMAIL only, typed ENABLE LIVE, requires live keys+plans+webhook secret+a verified test payment), beta, audit.
 - Test/Live separation: test creds = RAZORPAY_TEST_KEY_ID/SECRET env or admin form (encrypted); live creds = RAZORPAY_KEY_ID rzp_live_ env only; webhook secrets: RAZORPAY_WEBHOOK_SECRET (live), RAZORPAY_TEST_WEBHOOK_SECRET or admin form (test). Webhook verifies raw body vs either secret. Refunds: refund.* events update payment status/refunded_amount.
 - beta.py: invite-only sign-up ON by default (app_settings beta), beta_invites with optional complimentary Pro days.
+
+## Trial + paid access (Iterations 11-12) — Dec 2026
+- No permanent free tier: fitness endpoints use pro_user (402); frontend AuthGate PRO_ROUTES + index redirect non-entitled users to /membership.
+- trial.py: /api/trial/apply (public), /trial/invite/{token}, /trial/activate (verified email match, 168h pro_grant reason "7-day free trial"), admin /api/admin/trials (+settings max_places, approve/reject/resend/revoke/extend). Invite link base = PUBLIC_APP_URL env (set to preview URL; must be updated to production web URL).
+- Pages: app/trial/index.tsx (Link A), app/trial/activate.tsx, app/join.tsx (Link B). Admin Trials tab. REDIRECT_KEY in src/navigation.ts.
+- Invite-only beta sign-up switched OFF (paid link open). Approved trial emails can always register.
+- Supabase reconnected 2026-12-06 (temporary DNS/pooler outage); auth, storage, sync verified.
+- BLOCKER: Emergent mobile deployment has no public web URL; user is asking Emergent support to enable web hosting for this project. Not published yet. Live Razorpay not configured.

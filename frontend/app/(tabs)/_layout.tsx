@@ -1,8 +1,9 @@
-import { Tabs } from "expo-router";
+import { Redirect, Tabs } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { Platform } from "react-native";
 
 import { Icon, IconName } from "@/src/components/ui";
+import { useMembership } from "@/src/membership";
 import { usesNativeTabs } from "@/src/navigation";
 import { useTheme } from "@/src/theme";
 
@@ -15,6 +16,9 @@ const TABS: { name: string; title: string; icon: IconName; iconOn: IconName; sf:
 
 export default function TabsLayout() {
   const { colors } = useTheme();
+  const m = useMembership();
+  // The app requires an active trial or subscription (checked on the server too).
+  if (m.data && !m.data.is_pro) return <Redirect href="/membership" />;
 
   if (usesNativeTabs) {
     return (

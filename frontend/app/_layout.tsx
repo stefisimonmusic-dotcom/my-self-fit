@@ -10,12 +10,14 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { AuthProvider, useAuth } from "@/src/auth";
 import { ErrorBoundary } from "@/src/components/error-boundary";
 import { ToastProvider } from "@/src/components/ui";
+import { useMembership } from "@/src/membership";
 import { queryClient } from "@/src/query-client";
 import { useTheme } from "@/src/theme";
 
 LogBox.ignoreAllLogs(true);
 
-const PUBLIC_ROUTES = ["welcome", "login", "register", "forgot"];
+const PUBLIC_ROUTES = ["welcome", "login", "register", "forgot", "trial", "join"];
+const PRO_ROUTES = ["(tabs)", "onboarding", "academy", "body-profile", "fitness-profile", "measurement", "plan-preview", "exercise", "workout", "review", "nutrition"];
 
 // Sends signed-out visitors on any protected screen back to the welcome page.
 function AuthGate() {
@@ -23,9 +25,13 @@ function AuthGate() {
   const segments = useSegments();
   const router = useRouter();
   const first = segments[0] as string | undefined;
+  const m = useMembership();
+  const locked = !!user && user.role !== "admin" && m.data && !m.data.is_pro;
   useEffect(() => {
     if (ready && !user && first && !PUBLIC_ROUTES.includes(first)) router.replace("/welcome");
-  }, [ready, user, first, router]);
+    // Fitness screens need an active trial or subscription (enforced on the server as well).
+    else if (locked && first && PRO_ROUTES.includes(first)) router.replace("/membership");
+  }, [ready, user, first, router, locked]);
   return null;
 }
 

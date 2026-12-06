@@ -28,6 +28,7 @@ import nutrition  # noqa: E402
 import supa  # noqa: E402
 import billing  # noqa: E402
 import beta  # noqa: E402
+import trial  # noqa: E402
 from fastapi import File, Form, UploadFile  # noqa: E402
 import uuid  # noqa: E402
 
@@ -214,6 +215,8 @@ def fire(coro):
 
 billing_router, pro_user, is_pro, billing_startup, is_founder, billing_audit = billing.build_router(db, current_user, admin_user)
 beta_router, beta_check_signup, beta_on_registered, beta_startup = beta.build_router(db, admin_user)
+trial_router, trial_is_approved, trial_startup = trial.build_router(db, current_user, admin_user, billing_audit,
+                                                                   emails.send_email, emails.tpl_trial_invite)
 
 
 def starter_assessment(a: dict) -> dict:
@@ -311,7 +314,8 @@ async def sync_supabase_password(doc: dict, password: str):
 @api.post("/auth/register")
 async def register(body: RegisterIn):
     email = str(body.email).lower().strip()
-    await beta_check_signup(email)
+    if not await trial_is_approved(email):  # approved trial applicants may always create their account
+        await beta_check_signup(email)
     if await db.users.find_one({"email": email}):
         raise HTTPException(409, "An account with this email already exists")
     user = User(email=email, name=body.name.strip(), password_hash=hash_pw(body.password))
@@ -407,7 +411,7 @@ class AssessmentIn(BaseModel):
 
 
 @api.post("/onboarding")
-async def onboarding(body: AssessmentIn, user: User = Depends(current_user)):
+async def onboarding(body: AssessmentIn, user: User = Depends(pro_user)):
     a = body.model_dump()
     a["safety_flag"] = any(bool(v) for v in body.readiness.values())
     if a["safety_flag"] and not body.safety_acknowledged:
@@ -449,7 +453,7 @@ async def tier_plan(user: User) -> Optional[dict]:
 
 
 @api.get("/plan/current")
-async def plan_current(user: User = Depends(current_user)):
+async def plan_current(user: User = Depends(pro_user)):
     plan = await tier_plan(user)
     if not plan:
         raise HTTPException(404, "No plan yet")
@@ -503,7 +507,7 @@ class WorkoutIn(BaseModel):
 
 
 @api.post("/workouts")
-async def log_workout(body: WorkoutIn, user: User = Depends(current_user)):
+async def log_workout(body: WorkoutIn, user: User = Depends(pro_user)):
     exs = [e.model_dump() for e in body.exercises]
     done_sets = [s for e in exs for s in e["sets"] if s["completed"]]
     if not done_sets:
@@ -519,13 +523,13 @@ async def log_workout(body: WorkoutIn, user: User = Depends(current_user)):
 
 
 @api.get("/workouts")
-async def list_workouts(user: User = Depends(current_user)):
+async def list_workouts(user: User = Depends(pro_user)):
     docs = await db.workouts.find({"user_id": user.id}).sort("completed_at", -1).to_list(200)
     return [Workout.from_mongo(d).public() for d in docs]
 
 
 @api.get("/workouts/{wid}")
-async def get_workout(wid: str, user: User = Depends(current_user)):
+async def get_workout(wid: str, user: User = Depends(pro_user)):
     try:
         doc = await db.workouts.find_one({"_id": ObjectId(wid), "user_id": user.id})
     except Exception:
@@ -536,7 +540,7 @@ async def get_workout(wid: str, user: User = Depends(current_user)):
 
 
 @api.get("/progress")
-async def progress(user: User = Depends(current_user)):
+async def progress(user: User = Depends(pro_user)):
     docs = await db.workouts.find({"user_id": user.id}).sort("completed_at", 1).to_list(1000)
     plan = await active_plan(user.id)
     planned = plan["days_per_week"] if plan else 3
@@ -633,7 +637,7 @@ async def list_reviews(user: User = Depends(pro_user)):
 
 # ---------------- Academy ----------------
 @api.get("/lessons")
-async def lessons(user: User = Depends(current_user)):
+async def lessons(user: User = Depends(pro_user)):
     pro = await is_pro(user)
     return [{**{k: v for k, v in l.items() if k != "body"}, "completed": l["id"] in user.lessons_completed,
              "locked": not pro and l["id"] not in billing.FREE_LESSONS} for l in LESSONS]
@@ -649,13 +653,13 @@ async def lesson_access(lid: str, user: User) -> dict:
 
 
 @api.get("/lessons/{lid}")
-async def lesson(lid: str, user: User = Depends(current_user)):
+async def lesson(lid: str, user: User = Depends(pro_user)):
     l = await lesson_access(lid, user)
     return {**l, "completed": lid in user.lessons_completed}
 
 
 @api.post("/lessons/{lid}/complete")
-async def complete_lesson(lid: str, user: User = Depends(current_user)):
+async def complete_lesson(lid: str, user: User = Depends(pro_user)):
     await lesson_access(lid, user)
     await db.users.update_one({"_id": ObjectId(user.id)}, {"$addToSet": {"lessons_completed": lid}})
     return {"completed": True}
@@ -843,7 +847,7 @@ def profile_out(p: FitnessProfile, exists: bool = True) -> dict:
 
 
 @api.get("/fitness-profile")
-async def get_fitness_profile(user: User = Depends(current_user)):
+async def get_fitness_profile(user: User = Depends(pro_user)):
     doc = await db.fitness_profiles.find_one({"user_id": user.id})
     if doc:
         return profile_out(FitnessProfile.from_mongo(doc))
@@ -856,7 +860,7 @@ async def get_fitness_profile(user: User = Depends(current_user)):
 
 
 @api.put("/fitness-profile")
-async def put_fitness_profile(body: FitnessProfileIn, user: User = Depends(current_user)):
+async def put_fitness_profile(body: FitnessProfileIn, user: User = Depends(pro_user)):
     validate_profile(body)
     data = body.model_dump(exclude={"regenerate_plan"})
     if body.dob:
@@ -887,7 +891,7 @@ class IllustrationIn(BaseModel):
 
 
 @api.put("/fitness-profile/illustration")
-async def put_illustration(body: IllustrationIn, user: User = Depends(current_user)):
+async def put_illustration(body: IllustrationIn, user: User = Depends(pro_user)):
     if body.illustration not in ILLUSTRATIONS:
         raise HTTPException(422, "Invalid illustration")
     res = await db.fitness_profiles.update_one({"user_id": user.id}, {"$set": {"illustration": body.illustration}})
@@ -907,7 +911,7 @@ class MeasurementIn(BaseModel):
 
 
 @api.post("/measurements")
-async def add_measurement(body: MeasurementIn, user: User = Depends(current_user)):
+async def add_measurement(body: MeasurementIn, user: User = Depends(pro_user)):
     try:
         d = datetime.strptime(body.date, "%Y-%m-%d").date()
     except ValueError:
@@ -926,13 +930,13 @@ async def add_measurement(body: MeasurementIn, user: User = Depends(current_user
 
 
 @api.get("/measurements")
-async def list_measurements(user: User = Depends(current_user)):
+async def list_measurements(user: User = Depends(pro_user)):
     docs = await db.measurements.find({"user_id": user.id}).sort([("date", 1), ("created_at", 1)]).to_list(1000)
     return [Measurement.from_mongo(d).public() for d in docs]
 
 
 @api.delete("/measurements/{mid}")
-async def delete_measurement(mid: str, user: User = Depends(current_user)):
+async def delete_measurement(mid: str, user: User = Depends(pro_user)):
     try:
         oid = ObjectId(mid)
     except Exception:
@@ -951,7 +955,7 @@ async def sync_profile_weight(user_id: str):
 
 
 @api.put("/measurements/{mid}")
-async def update_measurement(mid: str, body: MeasurementIn, user: User = Depends(current_user)):
+async def update_measurement(mid: str, body: MeasurementIn, user: User = Depends(pro_user)):
     if not ObjectId.is_valid(mid):
         raise HTTPException(404, "Measurement not found")
     if all(getattr(body, k) is None for k in MEASURE_KEYS):
@@ -982,7 +986,7 @@ def photo_out(d: dict, urls: dict) -> dict:
 
 @api.post("/progress-photos")
 async def upload_photo(file: UploadFile = File(...), date: str = Form(...), angle: str = Form("front"),
-                       note: str = Form(""), user: User = Depends(current_user)):
+                       note: str = Form(""), user: User = Depends(pro_user)):
     try:
         d = datetime.strptime(date, "%Y-%m-%d").date()
     except ValueError:
@@ -1012,7 +1016,7 @@ async def upload_photo(file: UploadFile = File(...), date: str = Form(...), angl
 
 
 @api.get("/progress-photos")
-async def list_photos(user: User = Depends(current_user)):
+async def list_photos(user: User = Depends(pro_user)):
     docs = await db.progress_photos.find({"user_id": user.id}).sort([("date", -1), ("created_at", -1)]).to_list(500)
     try:
         urls = await supa.sign_urls([d["path"] for d in docs])
@@ -1022,7 +1026,7 @@ async def list_photos(user: User = Depends(current_user)):
 
 
 @api.delete("/progress-photos/{pid}")
-async def delete_photo(pid: str, user: User = Depends(current_user)):
+async def delete_photo(pid: str, user: User = Depends(pro_user)):
     doc = await db.progress_photos.find_one({"_id": ObjectId(pid), "user_id": user.id}) if ObjectId.is_valid(pid) else None
     if not doc:
         raise HTTPException(404, "Photo not found")
@@ -1143,6 +1147,7 @@ async def founder_email_confirm(body: FounderEmailConfirm, admin: User = Depends
 app.include_router(api)
 app.include_router(billing_router)
 app.include_router(beta_router)
+app.include_router(trial_router)
 app.include_router(nutrition.build_router(db, pro_user, admin_user,
                                           lambda fp: age_from_dob(fp["dob"]) if fp.get("dob") else fp.get("age")))
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -1203,6 +1208,7 @@ async def startup():
     await db.progress_photos.create_index([("user_id", 1), ("date", -1)])
     await billing_startup()
     await beta_startup()
+    await trial_startup()
     if os.environ.get("SUPABASE_DB_URL"):
         fire(supa.sync_loop(db))
 

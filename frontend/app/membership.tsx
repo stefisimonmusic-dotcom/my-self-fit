@@ -67,6 +67,7 @@ export default function MembershipScreen() {
       if (r === "verified") {
         await refreshMembership();
         toast.show("Welcome to SELF Pro — everything is unlocked", "success");
+        router.replace("/");
       }
     } catch (e: any) {
       toast.show(e.message, "error");
@@ -92,12 +93,12 @@ export default function MembershipScreen() {
   const current = me.is_pro
     ? me.source === "subscription"
       ? `${byId[me.plan ?? "monthly"]?.name ?? "SELF Pro"}`
-      : me.source === "complimentary" ? "SELF Pro · Complimentary" : "SELF Pro · Team access"
-    : "SELF Starter · Free";
+      : me.source === "complimentary" ? (me.grant?.reason === "7-day free trial" ? "SELF Pro · 7-day free trial" : "SELF Pro · Complimentary") : "SELF Pro · Team access"
+    : "No active plan";
 
   return (
     <View style={s.root}>
-      <Header title="Membership" subtitle="SELF Starter & SELF Pro" />
+      <Header title="Membership" subtitle="SELF Pro" />
       <ScrollView
         contentContainerStyle={[s.content, { paddingBottom: insets.bottom + spacing.xl }]}
         refreshControl={<RefreshControl refreshing={m.isRefetching} onRefresh={() => m.refetch()} tintColor={colors.brandPrimary} />}
@@ -105,7 +106,7 @@ export default function MembershipScreen() {
         {cfg.mode === "test" ? (
           <View style={s.testBanner} testID="membership-test-banner">
             <Icon name="flask-outline" size={16} color={colors.onBrandTertiary} />
-            <Text style={s.testText}>Test mode: use Razorpay test cards. No real money is charged.</Text>
+            <Text style={s.testText}>Test mode, no real money. Use card 4718 6091 0820 4366, any future expiry and any CVV. Tick Save card → Skip OTP → Pay on bank&apos;s page → Success.</Text>
           </View>
         ) : null}
 
@@ -113,13 +114,13 @@ export default function MembershipScreen() {
           <Text style={s.label}>YOUR PLAN</Text>
           <Text style={s.current} testID="membership-current-plan">{current}</Text>
           <View style={s.tags}>
-            <Tag label={me.is_pro ? "Pro features unlocked" : "Free"} tone={me.is_pro ? "sage" : "neutral"} />
+            <Tag label={me.is_pro ? "Pro features unlocked" : "Pro features locked"} tone={me.is_pro ? "sage" : "neutral"} />
             {me.status ? <Tag label={STATUS_LABEL[me.status] ?? me.status} tone={me.status === "pending" ? "peach" : "sage"} /> : null}
           </View>
           {paying && !me.cancel_at_cycle_end && me.renews_at ? <Text style={s.info} testID="membership-renews">Renews on {fmtDate(me.renews_at)} · {selected && byId[me.plan!]?.billing}</Text> : null}
-          {paying && me.cancel_at_cycle_end ? <Text style={s.info} testID="membership-ends">Cancelled. SELF Pro stays on until {fmtDate(me.ends_at)}, then you move to SELF Starter.</Text> : null}
+          {paying && me.cancel_at_cycle_end ? <Text style={s.info} testID="membership-ends">Cancelled. SELF Pro stays on until {fmtDate(me.ends_at)}, then Pro features lock (your data is kept).</Text> : null}
           {me.status === "pending" ? <Text style={s.warn}>Your last renewal payment failed. Razorpay is retrying it; SELF Pro stays on meanwhile. Check your payment method in the Razorpay email.</Text> : null}
-          {me.source === "complimentary" && !paying ? <Text style={s.info} testID="membership-grant">Complimentary SELF Pro until {fmtDate(me.ends_at)}. You won&apos;t be charged; after that you move to SELF Starter unless you choose to subscribe.</Text> : null}
+          {me.source === "complimentary" && !paying ? <Text style={s.info} testID="membership-grant">{me.grant?.reason === "7-day free trial" ? "Free trial" : "Complimentary SELF Pro"} until {new Date(me.ends_at!).toLocaleString()}. You won&apos;t be charged; after that Pro features lock unless you choose a plan. Your data is kept.</Text> : null}
           {!me.is_pro && me.last_status && ["halted", "expired", "completed", "cancelled"].includes(me.last_status) ? <Text style={s.info}>Your previous subscription has ended. Your history and data are safe.</Text> : null}
           {paying && !me.cancel_at_cycle_end ? <Button title="Cancel subscription" variant="ghost" small icon="close-circle-outline" onPress={cancel} loading={busy} testID="membership-cancel-button" style={s.manage} /> : null}
         </Card>
@@ -151,13 +152,12 @@ export default function MembershipScreen() {
         <Card testID="membership-pro-features">
           <Text style={s.cardTitle}>SELF Pro includes</Text>
           {cfg.pro_features.map((f) => <Feature key={f} text={f} on />)}
-          <Text style={[s.caption, s.gap]}>Plus everything in SELF Starter.</Text>
         </Card>
 
-        <Card testID="membership-starter-features">
+        {cfg.starter_features.length ? <Card testID="membership-starter-features">
           <Text style={s.cardTitle}>SELF Starter · Free</Text>
           {cfg.starter_features.map((f) => <Feature key={f} text={f} />)}
-        </Card>
+        </Card> : null}
 
         <Card testID="membership-terms">
           <Text style={s.cardTitle}>Billing & cancellation</Text>
@@ -205,7 +205,11 @@ export default function MembershipScreen() {
           </Card>
         ) : null}
 
-        <Button title="Back to training" variant="ghost" small onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} testID="membership-back" />
+        {me.is_pro ? (
+          <Button title="Back to training" variant="ghost" small onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} testID="membership-back" />
+        ) : (
+          <Button title="Account & settings" variant="ghost" small onPress={() => router.push("/profile")} testID="membership-account" />
+        )}
       </ScrollView>
     </View>
   );
