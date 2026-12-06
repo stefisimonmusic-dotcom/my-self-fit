@@ -1,6 +1,8 @@
 """Free 7-day trial: public application -> admin approval (place-limited) -> invite email -> verified sign-in ->
 activation. The trial is a 168-hour Pro grant in the shared entitlement system, so it expires automatically."""
+import asyncio
 import hashlib
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -11,7 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import DuplicateKeyError
 
+from billing import PRO_STATUSES
+
 TRIAL_HOURS = 168
+REMINDER_HOURS = 24
+log = logging.getLogger("trial")
 
 
 def now() -> datetime:
@@ -26,7 +32,7 @@ def thash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def build_router(db, current_user, admin_user, audit, send_email, tpl_invite):
+def build_router(db, current_user, admin_user, audit, send_email, tpl_invite, tpl_ending):
     r = APIRouter(prefix="/api")
 
     def state(a: dict) -> str:
@@ -42,7 +48,8 @@ def build_router(db, current_user, admin_user, audit, send_email, tpl_invite):
         return {"id": str(a["_id"]), "name": a["name"], "email": a["email"], "state": st, "applied_at": a["applied_at"],
                 "approved_at": a.get("approved_at"), "invite_sent_at": a.get("invite_sent_at"), "invites_sent": a.get("invites_sent", 0),
                 "activated_at": a.get("activated_at"), "ends_at": a.get("ends_at"), "remaining_hours": round(max(rem, 0), 1),
-                "decided_by": a.get("decided_by")}
+                "decided_by": a.get("decided_by"), "ending_email_sent_at": a.get("ending_email_sent_at"),
+                "ending_email_skipped": a.get("ending_email_skipped")}
 
     async def places() -> dict:
         s = await db.app_settings.find_one({"_id": "trial"}) or {}
@@ -189,7 +196,9 @@ def build_router(db, current_user, admin_user, audit, send_email, tpl_invite):
             raise HTTPException(409, "Only activated trials can be extended.")
         base = max(datetime.fromisoformat(a["ends_at"]), now())
         end = iso(base + timedelta(hours=body.hours))
-        await db.trial_applications.update_one({"_id": a["_id"]}, {"$set": {"ends_at": end}})
+        # New end date -> a fresh "ending soon" email 24h before it
+        await db.trial_applications.update_one({"_id": a["_id"]}, {"$set": {"ends_at": end, "ending_email_sent_at": None},
+                                                                  "$unset": {"ending_email_skipped": ""}})
         await db.pro_grants.update_one({"_id": ObjectId(a["grant_id"])}, {"$set": {"ends_at": end}})
         await audit("trial_extended", admin, a.get("user_id"), {"email": a["email"], "hours": body.hours, "ends_at": end})
         return out(await get_app(aid))
@@ -197,8 +206,43 @@ def build_router(db, current_user, admin_user, audit, send_email, tpl_invite):
     async def is_approved(email: str) -> bool:
         return bool(await db.trial_applications.find_one({"email": email, "status": "approved"}))
 
+    async def send_ending_reminders() -> int:
+        """Email each active trial member once, ~24h before their trial ends, with a link to choose a plan."""
+        base = os.environ.get("PUBLIC_APP_URL", "").rstrip("/")
+        if not base:
+            log.warning("PUBLIC_APP_URL not set; trial-ending emails skipped")
+            return 0
+        t = now()
+        query = {"status": "approved", "activated_at": {"$ne": None}, "ending_email_sent_at": None,
+                 "ends_at": {"$gt": iso(t), "$lte": iso(t + timedelta(hours=REMINDER_HOURS))}}
+        sent = 0
+        while True:
+            # Claim atomically so a reminder can never go out twice
+            a = await db.trial_applications.find_one_and_update(query, {"$set": {"ending_email_sent_at": iso(t)}})
+            if not a:
+                return sent
+            if await db.subscriptions.find_one({"user_id": a.get("user_id"), "status": {"$in": list(PRO_STATUSES)}}):
+                await db.trial_applications.update_one({"_id": a["_id"]}, {"$set": {"ending_email_skipped": "already subscribed"}})
+                continue
+            subj, html = tpl_ending(a["name"], f"{base}/membership", datetime.fromisoformat(a["ends_at"]))
+            if await send_email(to=a["email"], subject=subj, html=html):
+                sent += 1
+                log.info("Trial-ending email sent to application %s", a["_id"])
+            else:  # release the claim; retried on the next run
+                await db.trial_applications.update_one({"_id": a["_id"]}, {"$set": {"ending_email_sent_at": None}})
+                query["_id"] = {"$nin": [*query.get("_id", {}).get("$nin", []), a["_id"]]}
+
+    async def reminder_loop():
+        while True:
+            try:
+                await send_ending_reminders()
+            except Exception as e:
+                log.warning("Trial-ending reminders failed: %s", e)
+            await asyncio.sleep(900)
+
     async def startup():
         await db.trial_applications.create_index("email", unique=True)
         await db.trial_applications.create_index("token_hash", sparse=True)
+        asyncio.create_task(reminder_loop())
 
     return r, is_approved, startup

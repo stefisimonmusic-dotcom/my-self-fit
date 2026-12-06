@@ -160,6 +160,17 @@ def tpl_trial_invite(name: str, link: str):
         "Your 7 days (168 hours) begin when you activate. No payment details needed, and you won't be charged.</p>"))
 
 
+def tpl_trial_ending(name: str, link: str, ends_at):
+    when = ends_at.strftime("%d %b %Y, %H:%M UTC")
+    return ("Your Project SELF trial ends tomorrow", _wrap(
+        "Your free trial ends in 24 hours",
+        f"<p>Hi {escape(name)}, your 7-day Project SELF Pro trial ends on <strong>{escape(when)}</strong>.</p>"
+        "<p>To keep your personalised plan, nutrition tracking, insights and the full Academy, choose a plan before then.</p>"
+        f'<p><a href="{escape(link)}" style="display:inline-block;background:#A8D36B;color:#101713;padding:12px 20px;border-radius:999px;text-decoration:none">Choose my plan</a></p>'
+        "<p>Pro Monthly is ₹399/month and Pro Annual is ₹2,999/year. If you don't choose a plan, nothing is charged. "
+        "Your account and all your data stay saved, and you can upgrade any time.</p>"))
+
+
 def tpl_reset(name: str, code: str):
     return ("Your Project SELF password reset code", _wrap(
         "Reset your password",

@@ -66,3 +66,4 @@ Premium beginner-friendly fitness coaching app ("A little guidance. A lot of gro
 - Invite-only beta sign-up switched OFF (paid link open). Approved trial emails can always register.
 - Supabase reconnected 2026-12-06 (temporary DNS/pooler outage); auth, storage, sync verified.
 - BLOCKER: Emergent mobile deployment has no public web URL; user is asking Emergent support to enable web hosting for this project. Not published yet. Live Razorpay not configured.
+- Trial-ending email (Dec 2026): trial.py reminder_loop (every 15 min) emails active trial members once when ≤24h remain (emails.tpl_trial_ending, link PUBLIC_APP_URL/membership). Atomic claim via ending_email_sent_at; released on send failure; skipped if user has an active subscription; reset on admin extend. Admin Trials shows reminder status.

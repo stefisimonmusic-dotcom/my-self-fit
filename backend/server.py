@@ -216,7 +216,7 @@ def fire(coro):
 billing_router, pro_user, is_pro, billing_startup, is_founder, billing_audit = billing.build_router(db, current_user, admin_user)
 beta_router, beta_check_signup, beta_on_registered, beta_startup = beta.build_router(db, admin_user)
 trial_router, trial_is_approved, trial_startup = trial.build_router(db, current_user, admin_user, billing_audit,
-                                                                   emails.send_email, emails.tpl_trial_invite)
+                                                                   emails.send_email, emails.tpl_trial_invite, emails.tpl_trial_ending)
 
 
 def starter_assessment(a: dict) -> dict:

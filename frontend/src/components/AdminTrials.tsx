@@ -56,6 +56,7 @@ export function AdminTrials() {
           <Text style={s.caption}>{a.email} · applied {fmtDate(a.applied_at)}</Text>
           {a.state === "invited" ? <Text style={s.caption}>Invitation sent {fmtDate(a.invite_sent_at)} ({a.invites_sent}×) · waiting for activation</Text> : null}
           {a.state === "active" ? <Text style={s.caption} testID={`admin-trial-remaining-${a.id}`}>Ends {new Date(a.ends_at).toLocaleString()} · {a.remaining_hours} hours left</Text> : null}
+          {a.ending_email_sent_at ? <Text style={s.caption} testID={`admin-trial-ending-email-${a.id}`}>{a.ending_email_skipped ? "Ending reminder not needed (already subscribed)" : `Ending reminder emailed ${fmtDate(a.ending_email_sent_at)}`}</Text> : null}
           {a.state === "expired" ? <Text style={s.caption}>Expired {new Date(a.ends_at).toLocaleString()}</Text> : null}
           <View style={s.row}>
             {a.state === "pending" || a.state === "rejected" ? <Button title="Approve & invite" small loading={busy === `ap-${a.id}`} onPress={() => act(`ap-${a.id}`, `/admin/trials/${a.id}/approve`, undefined, "Approved, invitation sent")} testID={`admin-trial-approve-${a.id}`} /> : null}
