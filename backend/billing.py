@@ -3,6 +3,7 @@
 Pro access is only ever granted by the server, from (a) a Razorpay subscription whose status was
 fetched from Razorpay's API, (b) an admin/system complimentary grant, or (c) the admin role.
 """
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -17,6 +18,8 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
+
+import emails
 
 log = logging.getLogger("billing")
 RZP = "https://api.razorpay.com/v1"
@@ -191,7 +194,18 @@ async def plan_id(kind: str, m: Optional[str] = None) -> str:
     return plan["id"]
 
 
+FIRST_CHARGE_GRACE_HOURS = 24  # trial over but Razorpay hasn't charged yet: Pro stays on this long, then locks
+
+
+def first_charge_pending(s: dict, now: datetime) -> bool:
+    return (s.get("status") == "authenticated" and bool(s.get("trial_ends_at")) and s.get("paid_count", 0) == 0
+            and datetime.fromisoformat(s["trial_ends_at"]) <= now)
+
+
 def sub_gives_pro(s: dict, now: datetime) -> bool:
+    if first_charge_pending(s, now):
+        due = datetime.fromisoformat(s.get("charge_at") or s["trial_ends_at"])
+        return now < due + timedelta(hours=FIRST_CHARGE_GRACE_HOURS)
     if s.get("status") in PRO_STATUSES:
         return True
     # Cancelled: Pro stays until the end of the paid period, or of the free trial if cancelled during it.
@@ -229,10 +243,11 @@ def build_router(db, current_user, admin_user) -> tuple:
         if grant:
             out.update(tier="pro", source="complimentary", ends_at=grant["ends_at"],
                        grant={"starts_at": grant["starts_at"], "ends_at": grant["ends_at"], "reason": grant.get("reason", "")})
-        out["in_trial"], out["trial_ends_at"] = False, None
+        out["in_trial"], out["trial_ends_at"], out["first_charge_pending"] = False, None, False
         if paying:
             cancelling = paying["status"] == "cancelled" or paying.get("cancel_at_cycle_end")
             trial = in_trial(paying, now)
+            out["first_charge_pending"] = first_charge_pending(paying, now)
             out.update(tier="pro", source="subscription", plan=paying["plan"], status=paying["status"],
                        subscription_id=paying["rzp_id"], cancel_at_cycle_end=bool(cancelling),
                        renews_at=None if cancelling else paying.get("charge_at") or paying.get("current_end"),
@@ -742,8 +757,41 @@ def build_router(db, current_user, admin_user) -> tuple:
                 "refunds": [{k: v for k, v in x.items() if k != "_id"} for x in refunds],
                 "unmatched_failures": [{k: v for k, v in x.items() if k not in ("_id", "email")} for x in fails]}
 
+    async def send_trial_reminders() -> int:
+        """Email each member once when <=24h of their introductory trial remain: plan, price and first charge date."""
+        base = os.environ.get("PUBLIC_APP_URL", "").rstrip("/")
+        t = utcnow()
+        query = {"status": "authenticated", "trial_ends_at": {"$gt": iso(t), "$lte": iso(t + timedelta(hours=24))},
+                 "ending_email_sent_at": None, "cancel_at_cycle_end": {"$ne": True}}
+        sent, failed = 0, []
+        while True:
+            s = await db.subscriptions.find_one_and_update({**query, "_id": {"$nin": failed}}, {"$set": {"ending_email_sent_at": iso(t)}})
+            if not s:
+                return sent
+            u = await db.users.find_one({"_id": ObjectId(s["user_id"])}, {"name": 1, "email": 1, "closed_at": 1}) or {}
+            p = PLANS[s["plan"]]
+            first = datetime.fromisoformat(s.get("charge_at") or s["trial_ends_at"])
+            hours = (datetime.fromisoformat(s["trial_ends_at"]) - datetime.fromisoformat(s["created_at"])).total_seconds() / 3600
+            label = "7-day free trial" if hours > 160 else f"{round(hours * 60)}-minute test trial"
+            subj, html = emails.tpl_intro_trial_ending(u.get("name") or "", p["name"], p["price_label"], p["per"], first, f"{base}/membership", label)
+            if u.get("email") and not u.get("closed_at") and await emails.send_email(to=u["email"], subject=subj, html=html):
+                sent += 1
+                log.info("Intro-trial reminder sent for %s", s["rzp_id"])
+            else:  # release the claim; retried on the next run
+                await db.subscriptions.update_one({"_id": s["_id"]}, {"$set": {"ending_email_sent_at": None}})
+                failed.append(s["_id"])
+
+    async def reminder_loop():
+        while True:
+            try:
+                await send_trial_reminders()
+            except Exception as e:
+                log.warning("Intro-trial reminders failed: %s", e)
+            await asyncio.sleep(300)
+
     async def startup():
         await refresh_settings()
+        asyncio.create_task(reminder_loop())
         await db.refunds.create_index("refund_id", unique=True)
         await db.subscriptions.create_index("rzp_id", unique=True)
         await db.subscriptions.create_index([("user_id", 1), ("created_at", -1)])

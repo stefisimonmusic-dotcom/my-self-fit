@@ -74,3 +74,10 @@ Premium beginner-friendly fitness coaching app ("A little guidance. A lot of gro
 - POST /api/onboarding no longer needs Pro (verified only); always builds the personalised plan; writes fitness_profiles + nutrition_profiles; GET /api/onboarding/preview (non-pro sees 3 exercises/day). journey_seen user flag.
 - Intro trial: Razorpay subscription start_at = now+7d (₹5 refundable auth), one per person (db.intro_trials unique user_id/email; earlier paid subscribers / old trial grantees not eligible; complimentary grants don't use it). Cancel during trial keeps Pro until trial end, no charge. GET /api/billing/offer. Admin Test-Mode QA trial length (Admin → Payments).
 - Email/checkout send failures return 503 (preview gateway masks 502).
+
+## Iteration 14 — Dec 2026
+- Founder transfer: Admin → Settings → Founder account; if the new email already has a member account, a code goes there and confirming moves admin+founder to it (data kept), cancels the old admin account's open subscriptions, closes the old account (email retired, sign-in + old tokens disabled), and blocks the old email. PENDING: owner to move admin to stefisimonmusic@gmail.com herself.
+- Complimentary Pro grants do NOT use up the intro trial (owner decision).
+- Intro-trial reminder: billing.send_trial_reminders (every 5 min) emails plan, price and exact first charge date when ≤24h of trial remain.
+- First charge grace: trial ended + not yet charged → Pro for 24h after charge_at, then locks; membership shows "first payment being processed".
+- Razorpay TEST mode never auto-charges future-dated subscriptions: use Dashboard → Subscriptions → "Charge this now" (within 3 days). QA test sub: sub_U9ZTYXdhSvuTMB (user delivered+trialqa1e675d0c@resend.dev).

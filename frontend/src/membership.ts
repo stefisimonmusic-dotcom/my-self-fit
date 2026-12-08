@@ -16,6 +16,7 @@ export type Membership = {
   ends_at: string | null;
   cancel_at_cycle_end: boolean;
   in_trial?: boolean;
+  first_charge_pending?: boolean;
   trial_ends_at?: string | null;
   grant: { starts_at: string; ends_at: string; reason: string } | null;
   history: { id: string; plan: string; status: string; created_at: string; current_end: string | null }[];

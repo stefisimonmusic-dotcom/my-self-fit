@@ -181,6 +181,21 @@ def tpl_login_code(name: str, code: str, minutes: int):
         "If you didn't try to sign in, you can ignore this email.</p>"))
 
 
+def tpl_intro_trial_ending(name: str, plan_name: str, price: str, per: str, first_charge_at, link: str, trial_label: str = "7-day free trial"):
+    when = first_charge_at.strftime("%d %b %Y, %H:%M UTC")
+    hello = f"Hi {escape(name)}, your" if name else "Your"
+    return ("Your Project SELF free trial is ending soon", _wrap(
+        "Your free trial ends soon",
+        f"<p>{hello} {escape(trial_label)} of Project SELF ends soon.</p>"
+        f"<p><strong>Your plan:</strong> {escape(plan_name)}<br/>"
+        f"<strong>First charge:</strong> {escape(price)} on {escape(when)}<br/>"
+        f"<strong>Then:</strong> {escape(price)} every {escape(per)} until you cancel</p>"
+        "<p>Nothing to do if you'd like to continue: your plan starts automatically and everything stays unlocked.</p>"
+        f'<p><a href="{escape(link)}" style="display:inline-block;background:#A8D36B;color:#101713;padding:12px 20px;border-radius:999px;text-decoration:none">Review or change my plan</a></p>'
+        "<p>Changed your mind? Cancel on the Membership page before the first charge and you won't be charged anything. "
+        "Your account and data stay saved either way.</p>"))
+
+
 def tpl_reset(name: str, code: str):
     return ("Your Project SELF password reset code", _wrap(
         "Reset your password",

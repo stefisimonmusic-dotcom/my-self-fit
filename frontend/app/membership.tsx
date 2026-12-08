@@ -132,7 +132,8 @@ export default function MembershipScreen() {
             {me.status ? <Tag label={STATUS_LABEL[me.status] ?? me.status} tone={me.status === "pending" ? "peach" : "sage"} /> : null}
           </View>
           {paying && !me.cancel_at_cycle_end && me.in_trial ? <Text style={s.info} testID="membership-trial-status">Free trial until {fmtDateTime(me.trial_ends_at)}. Your first charge of {byId[me.plan!]?.price_label} is on {fmtDate(me.renews_at)}, then it renews every {byId[me.plan!]?.per}. Cancel before then and you won&apos;t be charged.</Text> : null}
-          {paying && !me.cancel_at_cycle_end && !me.in_trial && me.renews_at ? <Text style={s.info} testID="membership-renews">Renews on {fmtDate(me.renews_at)} · {selected && byId[me.plan!]?.billing}</Text> : null}
+          {paying && me.first_charge_pending ? <Text style={s.info} testID="membership-first-charge-pending">Your free trial has ended. Your first payment of {byId[me.plan!]?.price_label} is being processed by Razorpay. SELF Pro stays on meanwhile.</Text> : null}
+          {paying && !me.cancel_at_cycle_end && !me.in_trial && !me.first_charge_pending && me.renews_at ? <Text style={s.info} testID="membership-renews">Renews on {fmtDate(me.renews_at)} · {selected && byId[me.plan!]?.billing}</Text> : null}
           {paying && me.cancel_at_cycle_end ? <Text style={s.info} testID="membership-ends">Cancelled. SELF Pro stays on until {me.in_trial ? fmtDateTime(me.ends_at) : fmtDate(me.ends_at)}, then Pro features lock (your data is kept). You won&apos;t be charged.</Text> : null}
           {me.status === "pending" ? <Text style={s.warn}>Your last renewal payment failed. Razorpay is retrying it; SELF Pro stays on meanwhile. Check your payment method in the Razorpay email.</Text> : null}
           {me.source === "complimentary" && !paying ? <Text style={s.info} testID="membership-grant">{me.grant?.reason === "7-day free trial" ? "Free trial" : "Complimentary SELF Pro"} until {new Date(me.ends_at!).toLocaleString()}. You won&apos;t be charged; after that Pro features lock unless you choose a plan. Your data is kept.</Text> : null}
@@ -165,7 +166,7 @@ export default function MembershipScreen() {
                       {id === "annual" ? <View style={s.best}><Text style={s.bestText}>BEST VALUE</Text></View> : null}
                     </View>
                     <Text style={s.planPrice}>{p.price_label}<Text style={s.per}> per {p.per}</Text></Text>
-                    <Text style={s.caption}>{trial ? "7 days free, then " : ""}{p.billing.toLowerCase().replace(/^billed/, trial ? "billed" : "Billed")}{id === "annual" && saving > 0 ? ` · save ₹${saving.toLocaleString("en-IN")} vs monthly` : ""}</Text>
+                    <Text style={s.caption}>{trial ? `${offer.data?.trial_shortened_for_qa ? trialLabel.replace(" QA trial", " free") : "7 days free"}, then ` : ""}{p.billing.toLowerCase().replace(/^billed/, trial ? "billed" : "Billed")}{id === "annual" && saving > 0 ? ` · save ₹${saving.toLocaleString("en-IN")} vs monthly` : ""}</Text>
                   </View>
                 </Pressable>
               );
@@ -174,7 +175,7 @@ export default function MembershipScreen() {
               <Text style={s.cardTitle}>How it works</Text>
               {(trial
                 ? [
-                    `The first ${offer.data?.trial_shortened_for_qa ? trialLabel.replace(" QA trial", "s") : "seven days"} are free. Everything in SELF Pro unlocks straight away.`,
+                    offer.data?.trial_shortened_for_qa ? `This ${trialLabel} is free. Everything in SELF Pro unlocks straight away.` : "The first seven days are free. Everything in SELF Pro unlocks straight away.",
                     `After the trial, ${selected?.price_label} is charged on ${fmtDateTime(firstCharge)}.`,
                     `It then renews automatically every ${selected?.per} until you cancel.`,
                     "Cancel any time before the trial ends and you won't be charged anything.",
@@ -218,7 +219,7 @@ export default function MembershipScreen() {
             {cfg.checkout_available ? (
               <>
                 <Button
-                  title={Platform.OS === "web" ? (trial ? "Start my 7-day free trial" : `Subscribe · ${selected?.price_label}/${selected?.per}`) : "Continue on the web"}
+                  title={Platform.OS === "web" ? (trial ? (offer.data?.trial_shortened_for_qa ? `Start my ${trialLabel}` : "Start my 7-day free trial") : `Subscribe · ${selected?.price_label}/${selected?.per}`) : "Continue on the web"}
                   icon={Platform.OS === "web" ? "lock-closed-outline" : "open-outline"}
                   onPress={upgrade}
                   loading={busy}

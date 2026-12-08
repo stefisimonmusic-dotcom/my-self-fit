@@ -200,7 +200,7 @@ async def current_user(cred: Optional[HTTPAuthorizationCredentials] = Depends(be
     except Exception:
         raise HTTPException(401, "Invalid or expired token")
     doc = await db.users.find_one({"_id": uid})
-    if not doc:
+    if not doc or doc.get("closed_at"):
         raise HTTPException(401, "User not found")
     return User.from_mongo(doc)
 
@@ -401,6 +401,8 @@ class EmailVerifyIn(BaseModel):
 @api.post("/auth/email/start")
 async def email_start(body: EmailStartIn):
     email = str(body.email).lower().strip()
+    if await retired_founder_email(email) or email.endswith("@" + RETIRED_DOMAIN):
+        raise HTTPException(403, "This address is no longer used for Project SELF.")
     existing = await db.users.find_one({"email": email}, {"name": 1})
     if not existing and not await trial_is_approved(email):
         await beta_check_signup(email)  # private beta: only approved emails may create an account
@@ -1234,7 +1236,15 @@ class FounderEmailStart(BaseModel):
 
 class FounderEmailConfirm(BaseModel):
     code: str = Field(min_length=6, max_length=6)
-    new_password: str = Field(min_length=10, max_length=128)
+    new_password: Optional[str] = Field(default=None, min_length=10, max_length=128)
+
+
+RETIRED_DOMAIN = "retired.projectself.invalid"
+
+
+async def retired_founder_email(email: str) -> bool:
+    f = await db.app_settings.find_one({"_id": "founder"}) or {}
+    return email in f.get("retired_emails", [])
 
 
 @api.get("/admin/founder")
@@ -1243,7 +1253,8 @@ async def founder_info(admin: User = Depends(admin_user)):
     doc = await db.users.find_one({"_id": ObjectId(admin.id)}, {"email_change": 1})
     pending = (doc or {}).get("email_change")
     return {"is_founder": await is_founder(admin), "email": admin.email, "moved": bool(f), "moved_at": f and f.get("at"),
-            "pending_email": pending["new_email"] if pending and pending["expires"] > iso(now()) else None}
+            "pending_email": pending["new_email"] if pending and pending["expires"] > iso(now()) else None,
+            "pending_transfer": bool(pending and pending.get("transfer_to"))}
 
 
 @api.post("/admin/founder/email/start")
@@ -1256,30 +1267,65 @@ async def founder_email_start(body: FounderEmailStart, admin: User = Depends(adm
     new_email = str(body.new_email).lower().strip()
     if new_email == doc["email"]:
         raise HTTPException(422, "That's already the founder email.")
-    if await db.users.find_one({"email": new_email}):
-        raise HTTPException(409, "Another account already uses this email. Use a different address.")
+    target = await db.users.find_one({"email": new_email})
+    if target and target.get("role") != "user":
+        raise HTTPException(409, "Another admin account already uses this email.")
     last = (doc.get("email_change") or {}).get("sent_at")
     if last and last > iso(now() - timedelta(seconds=60)):
         raise HTTPException(429, "Please wait a minute before requesting another code.")
     code = new_code()
+    # If the email already has a member account, the founder role moves to that account (one email = one account).
     await db.users.update_one({"_id": doc["_id"]}, {"$set": {"email_change": {
         "new_email": new_email, "code_hash": code_hash(code), "expires": iso(now() + timedelta(minutes=15)),
-        "attempts": 0, "sent_at": iso(now())}}})
+        "attempts": 0, "sent_at": iso(now()), "transfer_to": str(target["_id"]) if target else None}}})
     subj, html = emails.tpl_email_change(doc["name"], code)
     if not await emails.send_email(to=new_email, subject=subj, html=html):
         await db.users.update_one({"_id": doc["_id"]}, {"$unset": {"email_change": ""}})
         raise HTTPException(503, "We couldn't send the code to that address. Check it and try again.")
-    await billing_audit("founder_email_change_requested", admin, admin.id, {"email": new_email})
-    return {"sent_to": new_email, "expires_in_minutes": 15}
+    await billing_audit("founder_email_change_requested", admin, admin.id, {"email": new_email, "existing_member": bool(target)})
+    return {"sent_to": new_email, "expires_in_minutes": 15, "existing_member": bool(target)}
+
+
+async def transfer_founder(admin: User, doc: dict, target_id: str) -> dict:
+    """Verified move of the founder admin role to the member account that owns the new email.
+    The member keeps all their data; the old admin account is closed (its email retired, sign-in disabled)."""
+    target = await db.users.find_one({"_id": ObjectId(target_id)})
+    if not target or target["email"] != doc["email_change"]["new_email"] or target.get("role") != "user":
+        raise HTTPException(409, "That account has changed. Request a new code.")
+    old = doc["email"]
+    retired = f"founder-{doc['_id']}@{RETIRED_DOMAIN}"
+    # A closed account must not keep paying: cancel its open Razorpay subscriptions first.
+    for s in await db.subscriptions.find({"user_id": str(doc["_id"]), "status": {"$in": list(billing.OPEN_STATUSES)}}).to_list(50):
+        try:
+            if s["status"] != "created":
+                await billing.rzp("POST", f"/subscriptions/{s['rzp_id']}/cancel", {"cancel_at_cycle_end": 0}, m=s.get("mode"))
+            await db.subscriptions.update_one({"_id": s["_id"]}, {"$set": {"status": "cancelled", "cancel_at_cycle_end": True,
+                                                                          "cancel_requested_at": iso(now())}})
+        except billing.RazorpayError as e:
+            logger.warning("Founder transfer: couldn't cancel %s: %s", s["rzp_id"], e)
+            raise HTTPException(503, "Couldn't cancel this account's subscription. Nothing was changed; please try again.")
+    if doc.get("supabase_user_id") and supa.enabled():
+        try:  # free the old address in Supabase Auth too, and make its password unusable
+            if not await supa.update_login(doc["supabase_user_id"], retired, secrets.token_urlsafe(32)):
+                raise HTTPException(502, "Couldn't update the login service. Nothing was changed; please try again.")
+        except supa.Unavailable:
+            raise HTTPException(503, "The login service is unreachable. Nothing was changed; please try again.")
+    await db.users.update_one({"_id": target["_id"]}, {"$set": {"role": "admin", "verified": True}})
+    await db.users.update_one({"_id": doc["_id"]}, {"$set": {"email": retired, "role": "user", "password_hash": "", "closed_at": iso(now()),
+                                                             "closed_reason": f"Founder admin moved to {target['email']}"},
+                                                    "$unset": {"email_change": "", "reset_hash": "", "reset_expires": ""}})
+    await db.app_settings.update_one({"_id": "founder"}, {"$set": {"user_id": str(target["_id"]), "email": target["email"], "previous_email": old,
+                                                                   "previous_user_id": str(doc["_id"]), "at": iso(now())},
+                                                          "$addToSet": {"retired_emails": old}}, upsert=True)
+    await billing_audit("founder_transferred", admin, str(target["_id"]), {"email": target["email"], "previous": old, "previous_user_id": str(doc["_id"])})
+    fresh = await db.users.find_one({"_id": target["_id"]})
+    return {"user": User.from_mongo(fresh).safe(), "transferred": True, "token": make_token(str(target["_id"]))}
 
 
 @api.post("/admin/founder/email/confirm")
 async def founder_email_confirm(body: FounderEmailConfirm, admin: User = Depends(admin_user)):
     if not await is_founder(admin):
         raise HTTPException(403, "Only the founder account can do this.")
-    pw = body.new_password
-    if not (re.search(r"[A-Za-z]", pw) and re.search(r"\d", pw)):
-        raise HTTPException(422, "Use at least 10 characters with letters and numbers.")
     doc = await db.users.find_one({"_id": ObjectId(admin.id)})
     ch = doc.get("email_change")
     if not ch or ch["expires"] < iso(now()):
@@ -1289,6 +1335,11 @@ async def founder_email_confirm(body: FounderEmailConfirm, admin: User = Depends
     if not hmac.compare_digest(code_hash(body.code), ch["code_hash"]):
         await db.users.update_one({"_id": doc["_id"]}, {"$inc": {"email_change.attempts": 1}})
         raise HTTPException(400, "That code isn't right.")
+    if ch.get("transfer_to"):
+        return await transfer_founder(admin, doc, ch["transfer_to"])
+    pw = body.new_password or ""
+    if not (len(pw) >= 10 and re.search(r"[A-Za-z]", pw) and re.search(r"\d", pw)):
+        raise HTTPException(422, "Use at least 10 characters with letters and numbers.")
     if await db.users.find_one({"email": ch["new_email"], "_id": {"$ne": doc["_id"]}}):
         raise HTTPException(409, "Another account already uses this email.")
     if doc.get("supabase_user_id") and supa.enabled():
