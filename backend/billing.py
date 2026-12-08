@@ -202,6 +202,14 @@ def first_charge_pending(s: dict, now: datetime) -> bool:
             and datetime.fromisoformat(s["trial_ends_at"]) <= now)
 
 
+def next_charge(s: dict, now: datetime) -> Optional[str]:
+    """Next date money is due. Razorpay's charge_at can lag behind (e.g. after a manual test charge)."""
+    for k in ("charge_at", "current_start", "current_end"):
+        if s.get(k) and datetime.fromisoformat(s[k]) > now:
+            return s[k]
+    return s.get("charge_at") or s.get("current_end")
+
+
 def sub_gives_pro(s: dict, now: datetime) -> bool:
     if first_charge_pending(s, now):
         due = datetime.fromisoformat(s.get("charge_at") or s["trial_ends_at"])
@@ -250,7 +258,7 @@ def build_router(db, current_user, admin_user) -> tuple:
             out["first_charge_pending"] = first_charge_pending(paying, now)
             out.update(tier="pro", source="subscription", plan=paying["plan"], status=paying["status"],
                        subscription_id=paying["rzp_id"], cancel_at_cycle_end=bool(cancelling),
-                       renews_at=None if cancelling else paying.get("charge_at") or paying.get("current_end"),
+                       renews_at=None if cancelling else next_charge(paying, now),
                        ends_at=(paying.get("trial_ends_at") if trial else paying.get("current_end")) if cancelling else None,
                        in_trial=trial, trial_ends_at=paying.get("trial_ends_at") if trial else None)
         if user.role == "admin" and out["tier"] != "pro":
@@ -498,12 +506,19 @@ def build_router(db, current_user, admin_user) -> tuple:
             pay_e = payload.get("payment", {}).get("entity", {})
             ref_e = payload.get("refund", {}).get("entity", {})
             sub = None
-            if sub_e.get("id"):
+            sub_id = sub_e.get("id")
+            if not sub_id and pay_e.get("invoice_id"):
+                # payment.* events carry no subscription: find it through the invoice so access stays in sync
+                try:
+                    sub_id = (await rzp("GET", f"/invoices/{pay_e['invoice_id']}", m=hook_mode)).get("subscription_id")
+                except RazorpayError as e:
+                    log.warning("Invoice lookup failed for %s: %s", pay_e.get("id"), e)
+            if sub_id and await db.subscriptions.find_one({"rzp_id": sub_id}):
                 # Always re-fetch: webhooks can arrive out of order, the API holds the current truth.
-                sub = await sync_sub(sub_e["id"])
+                sub = await sync_sub(sub_id)
             if sub and pay_e.get("id"):
                 await record_payment(pay_e, sub, name)
-            elif name == "payment.failed" and pay_e.get("id"):
+            if name == "payment.failed" and pay_e.get("id"):
                 await db.payment_failures.update_one({"payment_id": pay_e["id"]}, {"$set": {
                     "payment_id": pay_e["id"], "amount": pay_e.get("amount"), "error": pay_e.get("error_description"),
                     "invoice_id": pay_e.get("invoice_id"), "email": pay_e.get("email"), "at": iso(utcnow())}}, upsert=True)

@@ -81,3 +81,5 @@ Premium beginner-friendly fitness coaching app ("A little guidance. A lot of gro
 - Intro-trial reminder: billing.send_trial_reminders (every 5 min) emails plan, price and exact first charge date when ≤24h of trial remain.
 - First charge grace: trial ended + not yet charged → Pro for 24h after charge_at, then locks; membership shows "first payment being processed".
 - Razorpay TEST mode never auto-charges future-dated subscriptions: use Dashboard → Subscriptions → "Charge this now" (within 3 days). QA test sub: sub_U9ZTYXdhSvuTMB (user delivered+trialqa1e675d0c@resend.dev).
+- QA trial result (sub_U9ZTYXdhSvuTMB): first ₹399 captured via Dashboard charge (pay_U9aEvSTtBBWiC9, inv_U9aEtrhkBITjUQ); 2nd manual press failed "Mandate debit not as per frequency" (pay_U9aGK1KOKOi5xe). subscription.activated + subscription.charged webhooks processed. Next charge 2027-01-08 00:00 IST.
+- payment.* webhooks now resolve the subscription via invoice_id → sync + record; renews_at uses next_charge() (first future of charge_at/current_start/current_end).
