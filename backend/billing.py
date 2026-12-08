@@ -31,6 +31,8 @@ PLANS = {
 PRO_STATUSES = {"authenticated", "active", "pending"}
 OPEN_STATUSES = PRO_STATUSES | {"created", "halted"}
 LAUNCH_GRANT_DAYS = 30
+INTRO_TRIAL_HOURS = 168  # production introductory trial: exactly 7 days
+QA_TRIAL_MIN_MINUTES = 15  # Test Mode only: shortest trial an admin can set for QA
 
 FREE_LESSONS = {"how-to-start", "progressive-overload", "recovery-basics", "soreness-vs-pain", "calories-explained"}
 
@@ -192,8 +194,13 @@ async def plan_id(kind: str, m: Optional[str] = None) -> str:
 def sub_gives_pro(s: dict, now: datetime) -> bool:
     if s.get("status") in PRO_STATUSES:
         return True
-    end = s.get("current_end")
-    return s.get("status") == "cancelled" and bool(end) and datetime.fromisoformat(end) > now
+    # Cancelled: Pro stays until the end of the paid period, or of the free trial if cancelled during it.
+    ends = [datetime.fromisoformat(x) for x in (s.get("current_end"), s.get("trial_ends_at")) if x]
+    return s.get("status") == "cancelled" and bool(ends) and max(ends) > now
+
+
+def in_trial(s: dict, now: datetime) -> bool:
+    return bool(s.get("trial_ends_at")) and s.get("paid_count", 0) == 0 and datetime.fromisoformat(s["trial_ends_at"]) > now
 
 
 def build_router(db, current_user, admin_user) -> tuple:
@@ -222,12 +229,15 @@ def build_router(db, current_user, admin_user) -> tuple:
         if grant:
             out.update(tier="pro", source="complimentary", ends_at=grant["ends_at"],
                        grant={"starts_at": grant["starts_at"], "ends_at": grant["ends_at"], "reason": grant.get("reason", "")})
+        out["in_trial"], out["trial_ends_at"] = False, None
         if paying:
             cancelling = paying["status"] == "cancelled" or paying.get("cancel_at_cycle_end")
+            trial = in_trial(paying, now)
             out.update(tier="pro", source="subscription", plan=paying["plan"], status=paying["status"],
                        subscription_id=paying["rzp_id"], cancel_at_cycle_end=bool(cancelling),
                        renews_at=None if cancelling else paying.get("charge_at") or paying.get("current_end"),
-                       ends_at=paying.get("current_end") if cancelling else None)
+                       ends_at=(paying.get("trial_ends_at") if trial else paying.get("current_end")) if cancelling else None,
+                       in_trial=trial, trial_ends_at=paying.get("trial_ends_at") if trial else None)
         if user.role == "admin" and out["tier"] != "pro":
             out.update(tier="pro", source="admin")
         out["is_pro"] = out["tier"] == "pro"
@@ -255,7 +265,28 @@ def build_router(db, current_user, admin_user) -> tuple:
         if e["status"] != local.get("status"):
             upd["history"] = (local.get("history") or []) + [{"status": e["status"], "at": iso(utcnow())}]
         await db.subscriptions.update_one({"_id": local["_id"]}, {"$set": upd})
+        if local.get("trial_ends_at") and e["status"] in PRO_STATUSES:
+            # The introductory trial is used once the mandate is authorised: one per person, ever.
+            try:
+                await db.intro_trials.insert_one({"user_id": local["user_id"], "email": local["email"], "rzp_sub_id": rzp_id,
+                                                  "plan": local["plan"], "trial_ends_at": local["trial_ends_at"], "at": iso(utcnow())})
+            except DuplicateKeyError:
+                pass
         return {**local, **upd}
+
+    async def trial_eligible(user) -> bool:
+        if await db.intro_trials.find_one({"$or": [{"user_id": user.id}, {"email": user.email}]}):
+            return False
+        if await db.subscriptions.find_one({"user_id": user.id, "status": {"$ne": "created"}}):
+            return False  # earlier members subscribe without a new trial
+        return not await db.pro_grants.find_one({"user_id": user.id, "reason": "7-day free trial"})
+
+    def trial_length(m: str) -> timedelta:
+        """Live: always exactly 7 days. Test Mode: an admin may shorten it for QA."""
+        qa = _switch.get("qa_trial_minutes")
+        if m == "test" and qa:
+            return timedelta(minutes=int(qa))
+        return timedelta(hours=INTRO_TRIAL_HOURS)
 
     async def record_payment(p: dict, sub: dict, source: str):
         if not p.get("id"):
@@ -321,6 +352,19 @@ def build_router(db, current_user, admin_user) -> tuple:
                           "created_at": p["created_at"]} for p in pays]
         return m
 
+    @r.get("/billing/offer")
+    async def offer(user=Depends(current_user)):
+        """What this person would agree to at checkout: trial eligibility and the exact first billing date."""
+        await refresh_settings()
+        m = mode()
+        eligible = await trial_eligible(user)
+        length = trial_length(m) if eligible else timedelta(0)
+        first = utcnow() + length
+        return {"mode": m, "trial_eligible": eligible, "trial_hours": round(length.total_seconds() / 3600, 2),
+                "trial_shortened_for_qa": eligible and m == "test" and length != timedelta(hours=INTRO_TRIAL_HOURS),
+                "plans": [{"id": k, "name": v["name"], "price_label": v["price_label"], "per": v["per"],
+                           "amount": v["amount"], "first_charge_at": iso(first)} for k, v in PLANS.items()]}
+
     class SubscribeIn(BaseModel):
         plan: Literal["monthly", "annual"]
 
@@ -330,29 +374,41 @@ def build_router(db, current_user, admin_user) -> tuple:
         reason = checkout_block_reason()
         if reason:
             raise HTTPException(503, reason)
+        if not user.verified:
+            raise HTTPException(403, "Please verify your email first.")
         m = await compute(user)
         if m["source"] == "subscription" and not m["cancel_at_cycle_end"]:
             raise HTTPException(409, "You already have an active SELF Pro subscription.")
+        eligible = await trial_eligible(user)
         try:
             pid = await plan_id(body.plan, mode())
             recent = await db.subscriptions.find_one({"user_id": user.id, "plan_id": pid, "status": "created", "mode": mode(),
-                                                       "created_at": {"$gt": iso(utcnow() - timedelta(hours=1))}})
-            if recent:
-                sub_id = recent["rzp_id"]
+                                                       "trial": eligible, "created_at": {"$gt": iso(utcnow() - timedelta(hours=1))}})
+            if recent and (not eligible or recent["trial_ends_at"] > iso(utcnow() + timedelta(minutes=10))):
+                sub_id, trial_end = recent["rzp_id"], recent.get("trial_ends_at")
             else:
                 p = PLANS[body.plan]
-                e = await rzp("POST", "/subscriptions", {"plan_id": pid, "total_count": p["total_count"], "quantity": 1,
-                                                          "customer_notify": 1, "notes": {"app_user_id": user.id, "plan": body.plan}})
+                payload = {"plan_id": pid, "total_count": p["total_count"], "quantity": 1, "customer_notify": 1,
+                           "notes": {"app_user_id": user.id, "plan": body.plan, "intro_trial": "yes" if eligible else "no"}}
+                trial_end = None
+                if eligible:  # first charge happens when the trial ends; checkout only authorises the mandate
+                    end = utcnow() + trial_length(mode())
+                    payload["start_at"] = int(end.timestamp())
+                    trial_end = iso(end)
+                e = await rzp("POST", "/subscriptions", payload)
                 sub_id = e["id"]
                 await db.subscriptions.insert_one({
                     "rzp_id": sub_id, "user_id": user.id, "email": user.email, "plan": body.plan, "plan_id": pid,
                     "amount": p["amount"], "mode": mode(), "status": e["status"], "created_at": iso(utcnow()),
+                    "trial": eligible, "trial_ends_at": trial_end, "charge_at": ts(e.get("charge_at")) or trial_end,
                     "synced_at": iso(utcnow()), "history": [{"status": e["status"], "at": iso(utcnow())}]})
         except RazorpayError as e:
             log.warning("Subscription create failed: %s", e)
-            raise HTTPException(502, "We couldn't start checkout. Please try again in a moment.")
-        return {"subscription_id": sub_id, "key_id": key_id(), "plan": body.plan,
-                "name": user.name, "email": user.email, "description": PLANS[body.plan]["billing"], "mode": mode()}
+            raise HTTPException(503, "We couldn't start checkout. Please try again in a moment.")
+        desc = f"7-day free trial, then {PLANS[body.plan]['billing'].lower()}" if trial_end else PLANS[body.plan]["billing"]
+        return {"subscription_id": sub_id, "key_id": key_id(), "plan": body.plan, "trial_ends_at": trial_end,
+                "first_charge_at": trial_end or iso(utcnow()),
+                "name": user.name, "email": user.email, "description": desc, "mode": mode()}
 
     class VerifyIn(BaseModel):
         razorpay_payment_id: str = Field(min_length=4, max_length=64)
@@ -395,7 +451,7 @@ def build_router(db, current_user, admin_user) -> tuple:
             await sync_sub(local["rzp_id"], e)
         except RazorpayError as e:
             log.warning("Cancel failed: %s", e)
-            raise HTTPException(502, "We couldn't cancel right now. Please try again.")
+            raise HTTPException(503, "We couldn't cancel right now. Please try again.")
         return await compute(user)
 
     # ---------------- Webhook ----------------
@@ -649,6 +705,26 @@ def build_router(db, current_user, admin_user) -> tuple:
         await audit("live_mode_on" if body.enabled else "live_mode_off", admin, None, {})
         return config_out()
 
+    class QaTrialIn(BaseModel):
+        minutes: Optional[int] = Field(default=None, ge=QA_TRIAL_MIN_MINUTES, le=INTRO_TRIAL_HOURS * 60)
+
+    @r.get("/admin/billing/qa-trial")
+    async def get_qa_trial(_=Depends(admin_user)):
+        await refresh_settings()
+        return {"minutes": _switch.get("qa_trial_minutes"), "mode": mode(), "production_hours": INTRO_TRIAL_HOURS}
+
+    @r.post("/admin/billing/qa-trial")
+    async def set_qa_trial(body: QaTrialIn, admin=Depends(admin_user)):
+        """Test Mode QA only: shorten the intro trial so expiry and the first recurring charge can be tested.
+        Live checkout ignores this and always uses exactly 7 days."""
+        await refresh_settings()
+        if mode() == "live":
+            raise HTTPException(409, "Live payments are on. The trial is always exactly 7 days in Live mode.")
+        await db.app_settings.update_one({"_id": "payments"}, {"$set": {"qa_trial_minutes": body.minutes}}, upsert=True)
+        await refresh_settings()
+        await audit("qa_trial_length", admin, None, {"minutes": body.minutes})
+        return {"minutes": body.minutes, "mode": mode(), "production_hours": INTRO_TRIAL_HOURS}
+
     @r.get("/admin/billing/payments")
     async def payments(_=Depends(admin_user)):
         emails = {str(u["_id"]): u["email"] for u in await db.users.find({}, {"email": 1}).to_list(10000)}
@@ -674,6 +750,8 @@ def build_router(db, current_user, admin_user) -> tuple:
         await db.webhook_events.create_index("event_id", unique=True)
         await db.payments.create_index("payment_id", unique=True)
         await db.pro_grants.create_index([("user_id", 1), ("ends_at", -1)])
+        await db.intro_trials.create_index("user_id", unique=True)
+        await db.intro_trials.create_index("email", unique=True)
         # One-time launch gift: every account that existed before payments launched gets 30 days of Pro.
         if not await db.migrations.find_one({"_id": "launch_pro_grant_v1"}):
             now = utcnow()

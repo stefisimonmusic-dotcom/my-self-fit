@@ -826,7 +826,20 @@ def build_router(db, current_user, admin_user, age_of) -> APIRouter:
             raise HTTPException(404, "Food not found")
         return {"deleted": True}
 
-    return r
+    async def preview(user, regenerate: bool = False) -> dict:
+        """Onboarding snapshot from the user's saved answers: targets plus today's meal plan (saved, so it isn't lost)."""
+        _, np, t = await ctx(user)
+        if not np:
+            return {"targets": t, "meal_plan": None, "profile": None}
+        d = today_iso()
+        p = None if regenerate else await db.meal_plans.find_one({"user_id": user.id, "date": d}, {"_id": 0, "user_id": 0})
+        if not p:
+            p = await save_plan(user, await generate(user, d))
+            p = {k: v for k, v in p.items() if k not in ("user_id", "_id")}
+        await snapshot(user, t)
+        return {"targets": t, "meal_plan": p, "profile": {k: np.get(k) for k in ("diet_types", "allergies", "meals_per_day", "goal", "activity_level")}}
+
+    return r, preview
 
 
 async def seed_foods(db):

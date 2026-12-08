@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, EmailStr, BeforeValidator, ConfigDict
 from typing import List, Optional, Annotated, Any
 from datetime import datetime, timezone, timedelta
 from bson import ObjectId
+from pymongo.errors import DuplicateKeyError
 import bcrypt
 import jwt
 
@@ -97,6 +98,7 @@ class User(BaseDocument):
     role: str = "user"
     verified: bool = False
     onboarded: bool = False
+    journey_seen: bool = False
     assessment: Optional[dict] = None
     preferences: Preferences = Field(default_factory=Preferences)
     lessons_completed: List[str] = Field(default_factory=list)
@@ -241,12 +243,6 @@ async def send_verification(user_doc: dict):
 
 
 # ---------------- Auth routes ----------------
-class RegisterIn(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=72)
-
-
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
@@ -312,19 +308,9 @@ async def sync_supabase_password(doc: dict, password: str):
 
 
 @api.post("/auth/register")
-async def register(body: RegisterIn):
-    email = str(body.email).lower().strip()
-    if not await trial_is_approved(email):  # approved trial applicants may always create their account
-        await beta_check_signup(email)
-    if await db.users.find_one({"email": email}):
-        raise HTTPException(409, "An account with this email already exists")
-    user = User(email=email, name=body.name.strip(), password_hash=hash_pw(body.password))
-    res = await db.users.insert_one(user.to_mongo())
-    doc = await db.users.find_one({"_id": res.inserted_id})
-    await beta_on_registered(email, str(res.inserted_id))
-    await sync_supabase_password(doc, body.password)
-    await send_verification(doc)
-    return {"token": make_token(str(res.inserted_id)), "user": User.from_mongo(doc).safe()}
+async def register():
+    # New members sign up with an email code (/auth/email/start); password sign-up is closed.
+    raise HTTPException(410, "Sign-up now uses a one-time email code. Tap Get started and enter your email.")
 
 
 @api.post("/auth/login")
@@ -397,7 +383,85 @@ async def reset_password(body: ResetIn):
     return {"message": "Password updated. Please sign in."}
 
 
+# ---------------- Email code sign-in (new members; existing members may still use their password) ----------------
+OTP_MINUTES = 10
+OTP_COOLDOWN_SEC = 30
+OTP_MAX_PER_HOUR = 5
+
+
+class EmailStartIn(BaseModel):
+    email: EmailStr
+
+
+class EmailVerifyIn(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=4, max_length=10)
+
+
+@api.post("/auth/email/start")
+async def email_start(body: EmailStartIn):
+    email = str(body.email).lower().strip()
+    existing = await db.users.find_one({"email": email}, {"name": 1})
+    if not existing and not await trial_is_approved(email):
+        await beta_check_signup(email)  # private beta: only approved emails may create an account
+    t = now()
+    rec = await db.email_otps.find_one({"email": email}) or {}
+    if rec.get("last_sent_at") and rec["last_sent_at"] > iso(t - timedelta(seconds=OTP_COOLDOWN_SEC)):
+        wait = OTP_COOLDOWN_SEC - int((t - datetime.fromisoformat(rec["last_sent_at"])).total_seconds())
+        raise HTTPException(429, f"Please wait {max(wait, 1)} seconds before asking for another code.")
+    sends = [s for s in rec.get("sends", []) if s > iso(t - timedelta(hours=1))]
+    if len(sends) >= OTP_MAX_PER_HOUR:
+        raise HTTPException(429, "Too many codes requested. Please try again in an hour.")
+    code = new_code()
+    await db.email_otps.update_one({"email": email}, {"$set": {
+        "code_hash": code_hash(code), "expires_at": iso(t + timedelta(minutes=OTP_MINUTES)), "attempts": 0,
+        "last_sent_at": iso(t), "sends": sends + [iso(t)]}}, upsert=True)
+    subj, html = emails.tpl_login_code((existing or {}).get("name") or "", code, OTP_MINUTES)
+    if not await emails.send_email(to=email, subject=subj, html=html):
+        await db.email_otps.update_one({"email": email}, {"$set": {"last_sent_at": None}})
+        raise HTTPException(503, "We couldn't send the code right now. Check the email address and try again in a minute.")
+    return {"sent": True, "expires_minutes": OTP_MINUTES, "resend_after_sec": OTP_COOLDOWN_SEC}
+
+
+@api.post("/auth/email/verify")
+async def email_verify(body: EmailVerifyIn):
+    email = str(body.email).lower().strip()
+    rec = await db.email_otps.find_one({"email": email})
+    if not rec or not rec.get("code_hash"):
+        raise HTTPException(400, "Request a new code to continue.")
+    if rec.get("attempts", 0) >= MAX_CODE_ATTEMPTS:
+        raise HTTPException(429, "Too many attempts. Request a new code.")
+    if not hmac.compare_digest(rec["code_hash"], code_hash(body.code.strip())) or rec.get("expires_at", "") < iso(now()):
+        await db.email_otps.update_one({"_id": rec["_id"]}, {"$inc": {"attempts": 1}})
+        raise HTTPException(400, "That code is incorrect or has expired.")
+    await db.email_otps.update_one({"_id": rec["_id"]}, {"$unset": {"code_hash": "", "expires_at": ""}, "$set": {"attempts": 0}})
+    doc = await db.users.find_one({"email": email})
+    is_new = doc is None
+    if is_new:
+        # New accounts are always normal members; admin rights are never granted through sign-up.
+        user = User(email=email, name="", role="user", verified=True)
+        try:
+            res = await db.users.insert_one(user.to_mongo())
+        except DuplicateKeyError:  # created by a parallel request: use that account
+            res = None
+        doc = await db.users.find_one({"_id": res.inserted_id} if res else {"email": email})
+        await beta_on_registered(email, str(doc["_id"]))
+        if supa.enabled():
+            try:  # mirror the account in Supabase Auth (no password: sign-in is by email code)
+                await link_supabase(doc, secrets.token_urlsafe(24))
+            except supa.Unavailable:
+                logger.warning("Supabase Auth unreachable; account will link on a later sign-in")
+    elif not doc.get("verified"):
+        await db.users.update_one({"_id": doc["_id"]}, {"$set": {"verified": True}, "$unset": {"verify_hash": "", "verify_expires": ""}})
+    doc = await db.users.find_one({"_id": doc["_id"]})
+    return {"token": make_token(str(doc["_id"])), "user": User.from_mongo(doc).safe(), "is_new": is_new}
+
+
 # ---------------- Onboarding & plan ----------------
+NUTRITION_GOAL = {"fat_loss": "fat_loss", "muscle": "muscle_gain", "strength": "strength", "general": "general",
+                  "endurance": "performance", "athletic": "performance", "confidence": "general"}
+
+
 class AssessmentIn(BaseModel):
     goal: str
     experience: str
@@ -408,25 +472,127 @@ class AssessmentIn(BaseModel):
     limitations: List[str] = []
     readiness: dict = {}
     safety_acknowledged: bool = False
+    # Beginner onboarding also collects what the nutrition engine needs (all optional for older clients).
+    name: Optional[str] = Field(default=None, max_length=60)
+    age: Optional[int] = Field(default=None, ge=13, le=100)
+    sex: Optional[str] = None  # female / male / unsure
+    height_cm: Optional[float] = Field(default=None, ge=90, le=250)
+    weight_kg: Optional[float] = Field(default=None, ge=25, le=400)
+    activity_level: Optional[str] = None
+    diet_type: Optional[str] = None
+    allergies: List[str] = []
+    meals_per_day: Optional[int] = Field(default=None, ge=3, le=5)
+    medical_conditions: List[str] = []
+    pregnancy: str = "not_applicable"
+    ed_concern: bool = False
+
+
+class DraftIn(BaseModel):
+    answers: dict
+    step: int = Field(default=0, ge=0, le=50)
+
+
+def verified_user(user: User = Depends(current_user)) -> User:
+    if not user.verified:
+        raise HTTPException(403, "Please verify your email first.")
+    return user
+
+
+@api.get("/onboarding/draft")
+async def get_draft(user: User = Depends(verified_user)):
+    """Saved answers so the assessment resumes where the member left off (pre-filled from existing profiles)."""
+    doc = await db.users.find_one({"_id": ObjectId(user.id)}, {"assessment_draft": 1, "assessment": 1})
+    if doc.get("assessment_draft"):
+        return doc["assessment_draft"]
+    a = dict(doc.get("assessment") or {})
+    fp = await db.fitness_profiles.find_one({"user_id": user.id}) or {}
+    np = await db.nutrition_profiles.find_one({"user_id": user.id}) or {}
+    age = age_from_dob(fp["dob"]) if fp.get("dob") else fp.get("age")
+    diet = next((d for d in np.get("diet_types", []) if d in ("vegetarian", "vegan", "eggetarian", "non_veg", "pescatarian", "jain")), None)
+    pre = {**a, "name": user.name or None, "age": age, "sex": np.get("metabolic_setting") if np.get("metabolic_setting") in ("female", "male") else None,
+           "height_cm": fp.get("height_cm"), "weight_kg": fp.get("weight_kg"), "activity_level": np.get("activity_level"),
+           "diet_type": diet, "allergies": np.get("allergies", []), "meals_per_day": np.get("meals_per_day"),
+           "medical_conditions": np.get("medical_conditions", []), "pregnancy": np.get("pregnancy", "not_applicable"),
+           "ed_concern": np.get("ed_concern", False)}
+    return {"answers": {k: v for k, v in pre.items() if v is not None and k != "safety_flag"}, "step": 0}
+
+
+@api.put("/onboarding/draft")
+async def put_draft(body: DraftIn, user: User = Depends(verified_user)):
+    if len(str(body.answers)) > 8000:
+        raise HTTPException(413, "Too much data")
+    await db.users.update_one({"_id": ObjectId(user.id)}, {"$set": {"assessment_draft": {**body.model_dump(), "saved_at": iso(now())}}})
+    return {"saved": True}
 
 
 @api.post("/onboarding")
-async def onboarding(body: AssessmentIn, user: User = Depends(pro_user)):
-    a = body.model_dump()
+async def onboarding(body: AssessmentIn, user: User = Depends(verified_user)):
+    """Saves the assessment and builds the personal plan. Available before membership so members can see their
+    previews; using the plan (logging, tracking, full nutrition) still needs SELF Pro."""
+    a = body.model_dump(include=set(AssessmentIn.model_fields) - {"name", "age", "sex", "height_cm", "weight_kg", "activity_level",
+                                                                   "diet_type", "allergies", "meals_per_day", "medical_conditions",
+                                                                   "pregnancy", "ed_concern"})
     a["safety_flag"] = any(bool(v) for v in body.readiness.values())
     if a["safety_flag"] and not body.safety_acknowledged:
         raise HTTPException(400, "Please acknowledge the safety notice to continue")
-    plan_data = plan_for(a, await is_pro(user))
+    plan_data = plan_for(a, True)
     await db.plans.update_many({"user_id": user.id, "active": True}, {"$set": {"active": False}})
     plan = Plan(user_id=user.id, **plan_data)
     res = await db.plans.insert_one(plan.to_mongo())
-    await db.users.update_one({"_id": ObjectId(user.id)}, {"$set": {"onboarded": True, "assessment": a}})
-    # Keep the fitness profile's training answers in sync (only updates an existing profile).
-    await db.fitness_profiles.update_one({"user_id": user.id}, {"$set": {
-        "primary_goal": body.goal, "experience": body.experience, "environment": body.environment,
-        "equipment": body.equipment, "days_per_week": body.days_per_week, "session_minutes": body.session_minutes}})
+    user_set = {"onboarded": True, "assessment": a}
+    if body.name and body.name.strip():
+        user_set["name"] = body.name.strip()
+    await db.users.update_one({"_id": ObjectId(user.id)}, {"$set": user_set, "$unset": {"assessment_draft": ""}})
+    training = {"primary_goal": body.goal, "experience": body.experience, "environment": body.environment,
+                "equipment": [] if body.environment == "gym" else body.equipment, "days_per_week": body.days_per_week,
+                "session_minutes": body.session_minutes}
+    if body.height_cm and body.weight_kg and body.age:
+        body_set = {**training, "height_cm": body.height_cm, "weight_kg": body.weight_kg, "age": body.age, "dob": None,
+                    "updated_at": iso(now())}
+        if body.sex in ("female", "male"):
+            body_set["gender"] = body.sex
+        await db.fitness_profiles.update_one({"user_id": user.id}, {"$set": body_set,
+                                                                    "$setOnInsert": {"illustration": "neutral", "height_unit": "cm", "weight_unit": "kg"}},
+                                             upsert=True)
+    else:  # older clients: keep the fitness profile's training answers in sync (only updates an existing profile)
+        await db.fitness_profiles.update_one({"user_id": user.id}, {"$set": training})
+    if body.activity_level in nutrition.ACTIVITY:
+        diets = [body.diet_type] if body.diet_type else []
+        await db.nutrition_profiles.update_one({"user_id": user.id}, {"$set": {
+            "user_id": user.id, "metabolic_setting": body.sex if body.sex in ("female", "male") else "unsure",
+            "activity_level": body.activity_level, "goal": NUTRITION_GOAL.get(body.goal, "general"),
+            "diet_types": diets, "allergies": body.allergies, "meals_per_day": body.meals_per_day or 4,
+            "medical_conditions": body.medical_conditions, "pregnancy": body.pregnancy, "ed_concern": body.ed_concern,
+            "workout_frequency": body.days_per_week, "workout_minutes": body.session_minutes, "updated_at": iso(now())},
+            "$setOnInsert": {"rate": "moderate"}}, upsert=True)
+        await nutrition_preview(user, regenerate=True)
     saved = await db.plans.find_one({"_id": res.inserted_id})
     return Plan.from_mongo(saved).public()
+
+
+@api.get("/onboarding/preview")
+async def onboarding_preview(user: User = Depends(verified_user)):
+    """Workout + nutrition snapshot built from the member's own saved answers (no generic placeholders)."""
+    plan = await active_plan(user.id)
+    if not plan:
+        raise HTTPException(404, "Complete your assessment first")
+    pro = await is_pro(user)
+    days = [{"index": d["index"], "weekday_name": d["weekday_name"], "title": d["title"], "focus": d["focus"],
+             "duration_min": d["duration_min"], "exercise_count": len(d["exercises"]),
+             "exercises": [{k: e[k] for k in ("exercise_id", "name", "sets", "reps", "rest_sec")} for e in (d["exercises"] if pro else d["exercises"][:3])]}
+            for d in plan["days"]]
+    a = (await db.users.find_one({"_id": ObjectId(user.id)}, {"assessment": 1}) or {}).get("assessment") or {}
+    return {"is_pro": pro, "workout": {"name": plan["name"], "why": plan["why"], "days_per_week": plan["days_per_week"],
+                                       "goal": plan["goal"], "experience": plan["experience"], "environment": plan["environment"],
+                                       "safety_flag": plan.get("safety_flag", False), "session_minutes": a.get("session_minutes"),
+                                       "days": days},
+            "nutrition": await nutrition_preview(user)}
+
+
+@api.post("/onboarding/journey-seen")
+async def journey_seen(user: User = Depends(verified_user)):
+    await db.users.update_one({"_id": ObjectId(user.id)}, {"$set": {"journey_seen": True}})
+    return {"ok": True}
 
 
 def week_start(d: datetime) -> datetime:
@@ -1102,7 +1268,7 @@ async def founder_email_start(body: FounderEmailStart, admin: User = Depends(adm
     subj, html = emails.tpl_email_change(doc["name"], code)
     if not await emails.send_email(to=new_email, subject=subj, html=html):
         await db.users.update_one({"_id": doc["_id"]}, {"$unset": {"email_change": ""}})
-        raise HTTPException(502, "We couldn't send the code to that address. Check it and try again.")
+        raise HTTPException(503, "We couldn't send the code to that address. Check it and try again.")
     await billing_audit("founder_email_change_requested", admin, admin.id, {"email": new_email})
     return {"sent_to": new_email, "expires_in_minutes": 15}
 
@@ -1148,8 +1314,9 @@ app.include_router(api)
 app.include_router(billing_router)
 app.include_router(beta_router)
 app.include_router(trial_router)
-app.include_router(nutrition.build_router(db, pro_user, admin_user,
-                                          lambda fp: age_from_dob(fp["dob"]) if fp.get("dob") else fp.get("age")))
+nutrition_router, nutrition_preview = nutrition.build_router(
+    db, pro_user, admin_user, lambda fp: age_from_dob(fp["dob"]) if fp.get("dob") else fp.get("age"))
+app.include_router(nutrition_router)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 

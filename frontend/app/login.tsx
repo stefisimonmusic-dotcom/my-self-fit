@@ -50,9 +50,9 @@ export default function Login() {
         <Pressable onPress={() => router.push("/forgot")} testID="login-forgot-link" style={s.link}>
           <Text style={s.linkText}>Forgot password?</Text>
         </Pressable>
-        <Pressable onPress={() => router.replace("/register")} testID="login-register-link" style={s.link}>
+        <Pressable onPress={() => router.replace("/auth/email")} testID="login-register-link" style={s.link}>
           <Text style={s.muted}>
-            New here? <Text style={s.linkText}>Create an account</Text>
+            New here, or no password? <Text style={s.linkText}>Continue with an email code</Text>
           </Text>
         </Pressable>
       </KeyboardAwareScrollView>

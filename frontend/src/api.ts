@@ -39,6 +39,7 @@ export type User = {
   role: "user" | "admin";
   verified: boolean;
   onboarded: boolean;
+  journey_seen?: boolean;
   assessment?: any;
   preferences: { workout_reminders: boolean; weekly_review_email: boolean; reminder_time: string };
   lessons_completed: string[];

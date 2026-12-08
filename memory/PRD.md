@@ -67,3 +67,10 @@ Premium beginner-friendly fitness coaching app ("A little guidance. A lot of gro
 - Supabase reconnected 2026-12-06 (temporary DNS/pooler outage); auth, storage, sync verified.
 - BLOCKER: Emergent mobile deployment has no public web URL; user is asking Emergent support to enable web hosting for this project. Not published yet. Live Razorpay not configured.
 - Trial-ending email (Dec 2026): trial.py reminder_loop (every 15 min) emails active trial members once when ≤24h remain (emails.tpl_trial_ending, link PUBLIC_APP_URL/membership). Atomic claim via ending_email_sent_at; released on send failure; skipped if user has an active subscription; reset on admin extend. Admin Trials shows reminder status.
+
+## Beginner onboarding (Iteration 13) — Dec 2026
+- Flow: /welcome → /auth/email → /auth/code (email OTP, passwordless; existing members can still use password at /login) → /onboarding (14 steps incl. body, activity, diet, meals, health, PAR-Q; draft saved via /api/onboarding/draft) → /preview/workout → /preview/nutrition → /preview/journey → /membership.
+- Password sign-up retired (/api/auth/register 410, /register redirects). Admin trial applications retired (/api/trial/apply 410, /trial redirects); old invites still activate.
+- POST /api/onboarding no longer needs Pro (verified only); always builds the personalised plan; writes fitness_profiles + nutrition_profiles; GET /api/onboarding/preview (non-pro sees 3 exercises/day). journey_seen user flag.
+- Intro trial: Razorpay subscription start_at = now+7d (₹5 refundable auth), one per person (db.intro_trials unique user_id/email; earlier paid subscribers / old trial grantees not eligible; complimentary grants don't use it). Cancel during trial keeps Pro until trial end, no charge. GET /api/billing/offer. Admin Test-Mode QA trial length (Admin → Payments).
+- Email/checkout send failures return 503 (preview gateway masks 502).

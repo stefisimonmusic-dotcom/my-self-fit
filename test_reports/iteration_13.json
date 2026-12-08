@@ -1,0 +1,46 @@
+{
+  "summary": "Tested the beginner onboarding flow end to end. Backend: 21 pytest cases. 20 pass. The 1 failure comes from a wrong assumption in the request: demo has no subscription history, so it is still trial eligible. Covered: email-code auth (422 for a bad email, 429 cooldown, wrong code 400, a used code cannot be reused, new user gets role=user, verified=true and is_new=true, existing user gets is_new=false with no duplicate account), onboarding draft save and resume, POST /onboarding for a non-pro user (fitness_profiles and nutrition_profiles saved), preview (3 days, at most 3 exercises per day, calorie_target and macros, 4 vegetarian meals with no meat), premium endpoints return 402 before and after onboarding, billing offer (eligible, 168h, first_charge_at about 7 days out, ₹399 and ₹2,999), intro_trials record and a previous cancelled subscription both block the trial, qa-trial (non-admin 403, 10 and 10081 give 422, 15 gives trial_hours=0.25, reset to null), subscribe creates a Razorpay TEST sub_ with trial_ends_at 7 days out, /trial/apply returns 410, admin login and stats work. Frontend at 390x844, all flows pass: welcome, email (validation error), code (resend countdown 30s→28s, wrong-code error), onboarding with 14 steps (equipment step added for home, back button keeps answers, invalid age blocks Continue, reload resumes at the saved step, a fresh sign-in also resumes), Build my plan, /preview/workout, /preview/nutrition (1,530 kcal, macros, vegetarian meals avoiding peanut), /preview/journey, /membership (test banner, trial offer, both plans, exact first billing date in the consent text), Start trial opens the Razorpay TEST checkout iframe. A returning user with journey_seen lands on /membership. A non-pro deep link to the tabs redirects to /membership. /trial redirects to /welcome. Demo password login reaches the tabs and admin reaches the admin dashboard. One real bug: when the email provider fails (e.g. rate limit), the user sees 'Something went wrong'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/auth/email/start (also /api/billing/subscribe on a Razorpay error)", "issue": "The backend returns HTTP 502 with a JSON detail. The preview ingress/Cloudflare swaps any origin 502 for its own HTML 'Bad gateway' page, so the client never gets the detail and shows 'Something went wrong'. Seen in the UI when the email provider rate-limited us (Emergent email API answered 429 'email rate limit exceeded' after about 10 sends in 5 minutes)."},
+      {"endpoint": "POST /api/auth/email/start", "issue": "When the email provider answers 429, the backend still returns 502. It should map to 429 or 503 with 'Too many sign-in emails right now, try again in a minute'. The provider limit is global, so under real sign-up load new members can be blocked."},
+      {"endpoint": "GET /api/billing/offer (demo)", "issue": "demo@projectself.app gets trial_eligible=true. The request assumed demo had a subscription, but it has 0 subscriptions and only a 'Founding member: complimentary SELF Pro' grant. Under the current rules this is correct. Product decision needed: should complimentary/founding grants burn the intro trial?"},
+      {"endpoint": "POST /api/auth/register", "issue": "The legacy password sign-up endpoint is still live and creates role=user, unverified accounts. This conflicts with 'email code only for new members'."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "auth/email error message", "issue": "With a 502 from email/start, the UI shows the generic 'Something went wrong' instead of an actionable message (root cause in backend_issues).", "testID": "auth-email-error", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Legacy password registration", "issue": "/register still renders a password sign-up form (one password input) for logged-out users. The new-member flow is supposed to be email code only. Redirect /register (and check /join) to /welcome or /auth/email.", "affected_testIDs": []}
+    ],
+    "design_issues": [
+      {"screen": "/preview/journey", "issues": ["JourneyProgress shows 'Step 4 of 5 · Nutrition' (current={3}, the same as the nutrition preview). Consider a 'Journey' label or keep it at step 4 with a different label."]},
+      {"screen": "Razorpay checkout", "issues": ["The checkout shows 'Total Amount ₹5' (Razorpay's mandate authorisation charge for subscriptions with a future start_at). The membership consent only says '7 days free', so a beginner may be confused. Add 'A refundable ₹5 authorisation may appear to set up your card' near the CTA."]},
+      {"screen": "/onboarding", "issues": ["There are two progress indicators: the step counter ('3/13', which changes to /14 when 'At home' is picked) plus the JourneyProgress 'Step 2 of 5'. It works, but it is slightly busy."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_email_onboarding_trial.py", "/app/backend/tests/cleanup_onboarding_ui_user.py", "/app/test_reports/pytest/pytest_iter13.xml"],
+  "action_items": [
+    "Change the email/start send-failure status from 502 to 503 (or 429 when the provider rate-limits) so the JSON detail reaches the client through the ingress. Do the same for the billing subscribe 502 path. Optionally, in src/api.ts, map a non-JSON 5xx to a friendlier message.",
+    "Retire legacy password sign-up: redirect app/register.tsx to /auth/email, and disable or limit POST /api/auth/register.",
+    "Decide whether a complimentary/founding Pro grant should make a user ineligible for the intro trial (currently demo is eligible).",
+    "Optional: mention the Razorpay ₹5 authorisation in the membership consent text. Fix the journey screen progress label."
+  ],
+  "critical_code_review_comments": [
+    "server.py:425 compares ISO strings for the cooldown. This works because iso() is consistent. The 5/hour limit counts failed sends too.",
+    "onboarding draft stores a step index. If the environment changes from home to gym, the steps list shrinks by one, so a saved index can point at a different question (minor).",
+    "nutrition preview is regenerated on every POST /onboarding (regenerate=True). This is fine.",
+    "Test-created Supabase Auth mirrors are not removed by the Mongo cleanup (delivered+test_onb*@resend.dev users may remain in Supabase Auth)."
+  ],
+  "updated_files": ["/app/backend/tests/test_email_onboarding_trial.py (new)", "/app/backend/tests/cleanup_onboarding_ui_user.py (new)"],
+  "success_rate": {"backend": "95% (20/21; the 1 failure is the demo-eligibility premise, marked xfail)", "frontend": "95% (all flows pass; generic error on 502)"},
+  "seed_data_creation": "Created delivered+test_onb_*@resend.dev users (pytest) and delivered+test_onbui_00cc7227@resend.dev (UI). All were deleted from Mongo by user_id. Razorpay TEST subscriptions in 'created' status were left in Razorpay test (harmless). qa_trial_minutes reset to null; live mode stays off.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run tests serially (-n 0) because the QA-trial test changes a global setting. Email sends hit an Emergent email provider rate limit (about 10 per 5 min), which returns 502. Wait a few minutes between runs. The browser_automation sandbox has no pymongo: use a background watcher (see /tmp/otp_watcher.py pattern) to set code_hash=sha256('123456') for delivered+test_onbui_* addresses, or inject a JWT into localStorage 'auth_token' (JSON-encoded string).",
+  "rca_of_issue": "'Something went wrong' on the email step: the backend raised HTTPException(502) after the Emergent email API returned 429. The preview edge replaces origin 502 bodies with an HTML Cloudflare page. src/api.ts res.json() fails, so it falls back to the generic message. Fix: use 503/429 instead of 502."
+}

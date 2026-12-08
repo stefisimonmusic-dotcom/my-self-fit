@@ -171,6 +171,16 @@ def tpl_trial_ending(name: str, link: str, ends_at):
         "Your account and all your data stay saved, and you can upgrade any time.</p>"))
 
 
+def tpl_login_code(name: str, code: str, minutes: int):
+    hello = f"Hi {escape(name)}, here" if name else "Here"
+    return ("Your Project SELF sign-in code", _wrap(
+        "Your sign-in code",
+        f"<p>{hello} is your one-time code for Project SELF:</p>"
+        f'<p style="font-size:32px;letter-spacing:8px;color:#A8D36B">{escape(code)}</p>'
+        f"<p>Enter it in the app within {minutes} minutes. Never share this code with anyone. "
+        "If you didn't try to sign in, you can ignore this email.</p>"))
+
+
 def tpl_reset(name: str, code: str):
     return ("Your Project SELF password reset code", _wrap(
         "Reset your password",

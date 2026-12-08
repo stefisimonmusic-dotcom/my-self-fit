@@ -11,7 +11,6 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
-from pymongo.errors import DuplicateKeyError
 
 from billing import PRO_STATUSES
 
@@ -82,13 +81,8 @@ def build_router(db, current_user, admin_user, audit, send_email, tpl_invite, tp
 
     @r.post("/trial/apply")
     async def apply(body: ApplyIn):
-        email = str(body.email).lower().strip()
-        try:
-            await db.trial_applications.insert_one({"name": body.name.strip(), "email": email, "status": "pending",
-                                                    "applied_at": iso(now())})
-        except DuplicateKeyError:
-            pass  # one application per email, ever; same reply so nobody learns who applied
-        return {"message": "Thanks! Your application is in. If you're approved, we'll email you an invitation."}
+        # Retired: new members get the 7-day introductory trial when they choose a plan. Already-sent invitations still work.
+        raise HTTPException(410, "Trial applications are closed. Create your account and choose a plan to start your 7-day free trial.")
 
     @r.get("/trial/invite/{token}")
     async def invite(token: str):

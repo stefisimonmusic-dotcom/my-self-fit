@@ -12,6 +12,7 @@ import { AdminBeta } from "@/src/components/AdminBeta";
 import { AdminTrials } from "@/src/components/AdminTrials";
 import { AdminPayments } from "@/src/components/AdminPayments";
 import { PaymentSettings } from "@/src/components/PaymentSettings";
+import { QaTrial } from "@/src/components/QaTrial";
 import { FounderAccount } from "@/src/components/FounderAccount";
 import { font, makeStyles, radius, spacing, useTheme } from "@/src/theme";
 
@@ -81,6 +82,7 @@ export default function Admin() {
           {tab === "trials" ? <AdminTrials /> : null}
           {tab === "members" ? <AdminMembers /> : null}
           {tab === "payments" ? <AdminPayments /> : null}
+          {tab === "payments" ? <QaTrial /> : null}
           {tab === "settings" ? <FounderAccount /> : null}
           {tab === "settings" ? <PaymentSettings /> : null}
           {tab === "beta" ? <AdminBeta /> : null}

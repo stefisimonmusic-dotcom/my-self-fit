@@ -24,8 +24,11 @@ export default function Index() {
   if (!user) return <Redirect href="/welcome" />;
   if (next === undefined || m.isLoading) return <Loading />;
   if (next) return <Redirect href={next as any} />;
-  // No active trial or subscription: only the Membership screen (account data is kept).
-  if (!m.data?.is_pro && user.role !== "admin") return <Redirect href="/membership" />;
-  if (!user.onboarded && user.role !== "admin") return <Redirect href="/onboarding" />;
+  if (user.role === "admin") return <Redirect href="/(tabs)" />;
+  // First-time journey: verify email → assessment → workout & nutrition previews → membership.
+  if (!user.verified) return <Redirect href="/verify" />;
+  if (!user.onboarded) return <Redirect href="/onboarding" />;
+  // No active trial or subscription: previews (first time) or the Membership screen. Account data is kept.
+  if (!m.data?.is_pro) return <Redirect href={user.journey_seen ? "/membership" : "/preview/workout"} />;
   return <Redirect href="/(tabs)" />;
 }

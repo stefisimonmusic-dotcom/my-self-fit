@@ -22,8 +22,9 @@ export default function Join() {
     if (user?.verified) router.replace("/membership");
   }, [user, router]);
 
-  const go = async (path: "/register" | "/login") => {
-    await storage.setItem(REDIRECT_KEY, "/membership");
+  const go = async (path: "/auth/email" | "/login") => {
+    // Existing members go straight to plans; new members first do the assessment and see their previews.
+    if (path === "/login") await storage.setItem(REDIRECT_KEY, "/membership");
     router.push(path);
   };
 
@@ -42,9 +43,9 @@ export default function Join() {
           <Text style={s.lead}>{p.billing}. Renews automatically; cancel anytime.</Text>
         </Card>
       ))}
-      <Button title="Create my account" onPress={() => go("/register")} testID="join-register" />
-      <Button title="I already have an account" variant="secondary" onPress={() => go("/login")} testID="join-login" />
-      <Button title="Apply for a free 7-day trial instead" variant="ghost" small onPress={() => router.push("/trial")} testID="join-trial" />
+      <Text style={s.lead}>The first 7 days are free for new members. Cancel before the trial ends and you won&apos;t be charged.</Text>
+      <Button title="Get started" onPress={() => go("/auth/email")} testID="join-register" />
+      <Button title="Sign in with password" variant="secondary" onPress={() => go("/login")} testID="join-login" />
     </ScrollView>
   );
 }

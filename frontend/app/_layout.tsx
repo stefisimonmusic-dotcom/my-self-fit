@@ -16,8 +16,9 @@ import { useTheme } from "@/src/theme";
 
 LogBox.ignoreAllLogs(true);
 
-const PUBLIC_ROUTES = ["welcome", "login", "register", "forgot", "trial", "join"];
-const PRO_ROUTES = ["(tabs)", "onboarding", "academy", "body-profile", "fitness-profile", "measurement", "plan-preview", "exercise", "workout", "review", "nutrition"];
+const PUBLIC_ROUTES = ["welcome", "auth", "login", "register", "forgot", "trial", "join"];
+// The assessment and its workout/nutrition previews are open to every verified member; these need SELF Pro.
+const PRO_ROUTES = ["(tabs)", "academy", "body-profile", "fitness-profile", "measurement", "plan-preview", "exercise", "workout", "review", "nutrition"];
 
 // Sends signed-out visitors on any protected screen back to the welcome page.
 function AuthGate() {

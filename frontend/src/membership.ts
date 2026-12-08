@@ -15,6 +15,8 @@ export type Membership = {
   renews_at: string | null;
   ends_at: string | null;
   cancel_at_cycle_end: boolean;
+  in_trial?: boolean;
+  trial_ends_at?: string | null;
   grant: { starts_at: string; ends_at: string; reason: string } | null;
   history: { id: string; plan: string; status: string; created_at: string; current_end: string | null }[];
   payments: { id: string; amount: number; status: string; plan: string; created_at: string }[];
@@ -36,6 +38,23 @@ export const useMembership = () => {
 };
 
 export const useBillingPlans = () => useQuery({ queryKey: ["billing-plans"], queryFn: () => api<BillingPlans>("/billing/plans") });
+
+export type Offer = {
+  mode: string;
+  trial_eligible: boolean;
+  trial_hours: number;
+  trial_shortened_for_qa: boolean;
+  plans: { id: "monthly" | "annual"; first_charge_at: string; price_label: string; per: string }[];
+};
+
+/** Trial eligibility (one per person) and the exact first billing date, worked out by the server. */
+export const useOffer = () => {
+  const { user } = useAuth();
+  return useQuery({ queryKey: ["membership", "offer"], queryFn: () => api<Offer>("/billing/offer"), enabled: !!user, staleTime: 15_000 });
+};
+
+export const fmtDateTime = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
 
 /** Everything that depends on the membership tier. */
 export const refreshMembership = () =>
